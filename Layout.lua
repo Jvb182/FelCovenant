@@ -16,6 +16,8 @@ function F.prepareLayout(db)
     end
     for id in ipairs(names) do add(id) end
     db.buttonOrder=order
+    if type(db.gridColumns)~="number" then db.gridColumns=db.vertical and 1 or #names end
+    db.gridColumns=math.max(1,math.min(#names,math.floor(db.gridColumns)))
     if type(db.iconStyles)~="table" then db.iconStyles={} end
 end
 
@@ -52,15 +54,21 @@ function F.buildLayoutControls(parent,db,apply)
         return b
     end
     caption("GameFontNormal","Choose spells and their order",14,15)
-    caption("GameFontHighlightSmall","Orientation",280,16)
+    caption("GameFontHighlightSmall","Columns",280,16)
     local sync
     local function change()
         apply()
         sync()
     end
-    local direction=control("",356,9,112,function()
+    local fewer=control("-",356,9,30,function()
         if InCombatLockdown() then return end
-        db.vertical=not db.vertical
+        db.gridColumns=math.max(1,db.gridColumns-1)
+        change()
+    end)
+    local columnCount=caption("GameFontHighlight", "",398,16)
+    local more=control("+",438,9,30,function()
+        if InCombatLockdown() then return end
+        db.gridColumns=math.min(#names,db.gridColumns+1)
         change()
     end)
     local hint=caption("GameFontHighlightSmall","",14,34)
@@ -121,9 +129,10 @@ function F.buildLayoutControls(parent,db,apply)
     end
     sync=function()
         local edit=not InCombatLockdown()
-        direction:SetText(db.vertical and "Vertical" or "Horizontal")
-        direction:SetEnabled(edit)
-        hint:SetText(edit and "Click a picture in each spell row. Your choice saves immediately." or "Choose icons and arrange the bar after combat.")
+        columnCount:SetText(db.gridColumns)
+        fewer:SetEnabled(edit and db.gridColumns>1)
+        more:SetEnabled(edit and db.gridColumns<#names)
+        hint:SetText(edit and "1 column stacks icons; more columns wrap into rows." or "Arrange the bar after combat.")
         for slot,row in ipairs(rows) do
             local id=db.buttonOrder[slot]
             row.name:SetText(names[id])
@@ -131,8 +140,8 @@ function F.buildLayoutControls(parent,db,apply)
             if id==6 then shown=db.waterBreath~=false else shown=not db.hiddenSections[names[id]] end
             row.show:SetChecked(shown)
             row.show:SetEnabled(edit)
-            row.before:SetText(db.vertical and "Up" or "Left")
-            row.after:SetText(db.vertical and "Down" or "Right")
+            row.before:SetText(db.gridColumns==1 and "Up" or "Prev")
+            row.after:SetText(db.gridColumns==1 and "Down" or "Next")
             row.before:SetEnabled(edit and slot>1)
             row.after:SetEnabled(edit and slot<#rows)
             for style,b in ipairs(row.choices) do

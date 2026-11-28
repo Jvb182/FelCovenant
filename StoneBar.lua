@@ -543,13 +543,28 @@ local function build()
         local compact=db.iconsOnly==true
         local count=0
         local soulCenter
-        local vertical=db.vertical==true
-        local above=compact and not vertical and db.autoFlipIndicators~=false and bar:GetBottom() and bar:GetBottom()<25
+        local columns=db.gridColumns
+        local vertical=columns==1
+        local cellWidth=compact and 40 or 147
+        local rowStep=compact and (vertical and 40 or (db.soulCaption~=false and sectionShown("Soulstone") and 72 or 54)) or 68
+        local visibleCount=0
+        for _,id in ipairs(db.buttonOrder) do
+            if (id==6 and db.waterBreath~=false) or (id~=6 and sectionShown(sectionNames[id])) then
+                visibleCount=visibleCount+1
+            end
+        end
+        local rows=math.ceil(visibleCount/columns)
+        local expectedHeight=rows>0 and (rows-1)*rowStep+(compact and 40 or 68) or 1
+        local oldBottom=bar:GetBottom()
+        local nextBottom=oldBottom and oldBottom+(bar:GetHeight()-expectedHeight)/2
+        local above=compact and not vertical and db.autoFlipIndicators~=false and nextBottom and nextBottom<25
         local height=0
         local width=0
         for _,i in ipairs(db.buttonOrder) do
-            local x=vertical and 0 or count*(compact and 40 or 147)
-            local y=vertical and -height or 0
+            local column=count%columns
+            local row=math.floor(count/columns)
+            local x=column*cellWidth
+            local y=-row*rowStep
             local visible
             local style=db.iconStyles[i]
             if i==6 then
@@ -586,9 +601,8 @@ local function build()
             if visible then
                 if i==3 then soulCenter=x+20 end
                 count=count+1
-                local slotHeight=compact and 40 or 68
-                height=vertical and height+slotHeight or math.max(height,slotHeight)
-                width=(vertical and 1 or count)*(compact and 40 or 147)+(compact and 0 or 20)
+                height=math.max(height,row*rowStep+(compact and 40 or 68))
+                width=math.max(width,(column+1)*cellWidth+(compact and 0 or 20))
             end
         end
         F.paintIcon(soulIcon.soulFlare,3,db.iconStyles[3])
@@ -737,7 +751,7 @@ local function build()
         mark:SetShown(needsStone and true or false)
         soulWarning(needsStone)
         local offset=needsStone and -16 or -2
-        if not db.vertical and not (db.autoFlipIndicators~=false and bar:GetBottom() and bar:GetBottom()<25) and soulCaption.offset~=offset then
+        if db.gridColumns>1 and not (db.autoFlipIndicators~=false and bar:GetBottom() and bar:GetBottom()<25) and soulCaption.offset~=offset then
             soulCaption.offset=offset
             soulCaption:ClearAllPoints()
             soulCaption:SetPoint("TOP",soulIcon,"BOTTOM",0,offset)

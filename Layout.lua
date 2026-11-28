@@ -76,6 +76,54 @@ function F.buildLayoutControls(parent,db,apply)
     caption("GameFontNormalSmall","Order",150,52)
     for i,name in ipairs(styles) do caption("GameFontNormalSmall",name,225+(i-1)*48,52) end
     local rows={}
+    local dropLine=editor:CreateTexture(nil,"OVERLAY",nil,7)
+    dropLine:SetColorTexture(.87,.42,1,1)
+    dropLine:SetSize(208,3)
+    dropLine:Hide()
+    local activeDrag
+    local function slotAtCursor()
+        local x,y=GetCursorPosition()
+        local scale=UIParent:GetEffectiveScale()
+        x,y=x/scale,y/scale
+        if x<editor:GetLeft() or x>editor:GetRight() then return nil end
+        local first,last=rows[1].handle,rows[#rows].handle
+        if y>first:GetTop()+6 or y<last:GetBottom()-6 then return nil end
+        local nearest,distance
+        for slot,row in ipairs(rows) do
+            local middle=(row.handle:GetTop()+row.handle:GetBottom())/2
+            local delta=math.abs(y-middle)
+            if not distance or delta<distance then nearest,distance=slot,delta end
+        end
+        return nearest
+    end
+    local function updateDrop(source)
+        local target=slotAtCursor()
+        if not target or target==source then dropLine:Hide() return end
+        local y=72+(target-1)*36+(target>source and 30 or -3)
+        dropLine:ClearAllPoints()
+        dropLine:SetPoint("TOPLEFT",editor,"TOPLEFT",12,-y)
+        dropLine:Show()
+    end
+    local function beginDrag(widget,slot)
+        if InCombatLockdown() then return end
+        activeDrag=widget
+        rows[slot].name:SetTextColor(1,.68,1)
+        GameTooltip:Hide()
+        widget:SetScript("OnUpdate",function() updateDrop(slot) end)
+    end
+    local function endDrag(widget,slot)
+        if activeDrag~=widget then return end
+        widget:SetScript("OnUpdate",nil)
+        activeDrag=nil
+        rows[slot].name:SetTextColor(1,1,1)
+        dropLine:Hide()
+        if InCombatLockdown() then return end
+        local target=slotAtCursor()
+        if not target or target==slot then return end
+        local id=table.remove(db.buttonOrder,slot)
+        table.insert(db.buttonOrder,target,id)
+        change()
+    end
     for slot=1,#names do
         local row={choices={}}
         rows[slot]=row
@@ -92,15 +140,25 @@ function F.buildLayoutControls(parent,db,apply)
             else db.hiddenSections[names[id]]=true end
             change()
         end)
-        local function move(delta)
-            if InCombatLockdown() then return end
-            local dest=slot+delta
-            if not db.buttonOrder[dest] then return end
-            db.buttonOrder[slot],db.buttonOrder[dest]=db.buttonOrder[dest],db.buttonOrder[slot]
-            change()
+        row.handle=control("Drag",133,y,87,function() end)
+        row.dragName=CreateFrame("Button",nil,editor)
+        row.dragName:SetPoint("TOPLEFT",41,-y)
+        row.dragName:SetSize(87,26)
+        for _,widget in ipairs({row.handle,row.dragName}) do
+            widget:RegisterForDrag("LeftButton")
+            widget:SetScript("OnDragStart",function(self) beginDrag(self,slot) end)
+            widget:SetScript("OnDragStop",function(self) endDrag(self,slot) end)
+            widget:SetScript("OnEnter",function(self)
+                if self==row.dragName then row.name:SetTextColor(1,.68,1) end
+                GameTooltip:SetOwner(self,"ANCHOR_TOP")
+                GameTooltip:SetText("Drag to reorder")
+                GameTooltip:Show()
+            end)
+            widget:SetScript("OnLeave",function()
+                row.name:SetTextColor(1,1,1)
+                GameTooltip:Hide()
+            end)
         end
-        row.before=control("",133,y,42,function() move(-1) end)
-        row.after=control("",176,y,44,function() move(1) end)
         for style=1,#styles do
             local b=CreateFrame("Button",nil,editor)
             b:SetPoint("TOPLEFT",229+(style-1)*48,-y+3)
@@ -132,7 +190,7 @@ function F.buildLayoutControls(parent,db,apply)
         columnCount:SetText(db.gridColumns)
         fewer:SetEnabled(edit and db.gridColumns>1)
         more:SetEnabled(edit and db.gridColumns<#names)
-        hint:SetText(edit and "1 column stacks icons; more columns wrap into rows." or "Arrange the bar after combat.")
+        hint:SetText(edit and "Drag a spell name or handle to reorder. Columns wrap into rows." or "Arrange the bar after combat.")
         for slot,row in ipairs(rows) do
             local id=db.buttonOrder[slot]
             row.name:SetText(names[id])
@@ -140,10 +198,8 @@ function F.buildLayoutControls(parent,db,apply)
             if id==6 then shown=db.waterBreath~=false else shown=not db.hiddenSections[names[id]] end
             row.show:SetChecked(shown)
             row.show:SetEnabled(edit)
-            row.before:SetText(db.gridColumns==1 and "Up" or "Prev")
-            row.after:SetText(db.gridColumns==1 and "Down" or "Next")
-            row.before:SetEnabled(edit and slot>1)
-            row.after:SetEnabled(edit and slot<#rows)
+            row.handle:SetEnabled(edit)
+            row.dragName:SetEnabled(edit)
             for style,b in ipairs(row.choices) do
                 F.paintIcon(b.art,id,style)
                 local selected=style==(styles[db.iconStyles[id]] and db.iconStyles[id] or 3)
@@ -155,7 +211,20 @@ function F.buildLayoutControls(parent,db,apply)
     end
     editor:RegisterEvent("PLAYER_REGEN_ENABLED")
     editor:RegisterEvent("PLAYER_REGEN_DISABLED")
-    editor:SetScript("OnEvent",function() if editor:IsVisible() then sync() end end)
+    editor:SetScript("OnEvent",function()
+        if InCombatLockdown() and activeDrag then
+            activeDrag:SetScript("OnUpdate",nil)
+            activeDrag=nil
+            dropLine:Hide()
+            for _,row in ipairs(rows) do row.name:SetTextColor(1,1,1) end
+        end
+        if editor:IsVisible() then sync() end
+    end)
+    editor:SetScript("OnHide",function()
+        if activeDrag then activeDrag:SetScript("OnUpdate",nil) activeDrag=nil end
+        dropLine:Hide()
+        for _,row in ipairs(rows) do row.name:SetTextColor(1,1,1) end
+    end)
     editor:SetScript("OnShow",sync)
     return sync
 end

@@ -9,6 +9,19 @@ local function makeAlert(db,iconID,title,color)
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
+    local action=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate")
+    action:SetSize(390,54)
+    action:SetFrameStrata("DIALOG")
+    action:RegisterForClicks("AnyDown","AnyUp")
+    action:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2","ADD")
+    action:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText(self.tip or "Fel Covenant")
+        GameTooltip:Show()
+    end)
+    action:SetScript("OnLeave",GameTooltip_Hide)
+    action:Hide()
+    frame.action=action
 
     local backdrop=frame:CreateTexture(nil,"BACKGROUND")
     backdrop:SetAllPoints()
@@ -83,11 +96,25 @@ function F.buildResourceAlerts(db)
     armor.detail:SetText("CAST YOUR ARMOR SPELL NOW")
     db.alertPositions=db.alertPositions or {}
     local unlocked=false
-    local last={0,false,0,false,false,"Unlearned"}
+    local last={0,false,0,false,false,"Unlearned",nil,nil}
     local function place(frame,key,defaultY)
         local saved=db.alertPositions[key]
         frame:ClearAllPoints()
         frame:SetPoint("CENTER",UIParent,"CENTER",saved and saved.x or 0,saved and saved.y or defaultY)
+        if not InCombatLockdown() then
+            frame.action:ClearAllPoints()
+            frame.action:SetPoint("CENTER",UIParent,"CENTER",saved and saved.x or 0,saved and saved.y or defaultY)
+        end
+    end
+    local function setAction(frame,spell,unit,active)
+        if frame.actionSpell~=spell then
+            frame.action:SetAttribute("type1",spell and "spell" or nil)
+            frame.action:SetAttribute("spell1",spell)
+            frame.action:SetAttribute("unit1",unit)
+            frame.actionSpell=spell
+        end
+        frame.action.tip=spell and ("Click to cast "..spell) or "Spell not learned"
+        frame.action:SetShown(active and spell and not unlocked and true or false)
     end
     local function remember(frame,key)
         local x,y=frame:GetCenter()
@@ -106,23 +133,31 @@ function F.buildResourceAlerts(db)
             if unlocked then remember(self,key) end
         end)
     end
-    local function update(shardCount,shardsReadable,healthCount,healthReadable,healthKnown,armorState)
-        last={shardCount,shardsReadable,healthCount,healthReadable,healthKnown,armorState}
+    place(shards,"shards",187)
+    place(health,"health",125)
+    place(armor,"armor",63)
+    local function update(shardCount,shardsReadable,healthCount,healthReadable,healthKnown,armorState,drainSpell,armorSpell)
+        last={shardCount,shardsReadable,healthCount,healthReadable,healthKnown,armorState,drainSpell,armorSpell}
+        local combat=InCombatLockdown()
         local reserve=math.max(0,tonumber(db.keep) or 20)
         local low=db.screenShardAlert~=false and shardsReadable and shardCount<reserve
         local missing=db.screenHealthAlert==true and healthReadable and healthKnown and healthCount==0
         local unarmored=db.screenArmorAlert~=false and armorState=="Missing"
+        local shardClick=drainSpell and (not combat or shards.action:IsShown())
+        local healthClick=healthKnown and (not combat or health.action:IsShown())
+        local armorClick=armorSpell and (not combat or armor.action:IsShown())
         if low then
             shards.heading:SetText(shardCount==0 and "OUT OF SOUL SHARDS" or "YOU'RE LOW ON SHARDS")
-            shards.detail:SetText(("%d / %d SHARDS - COLLECT MORE"):format(shardCount,reserve))
+            shards.detail:SetText(("%d / %d SHARDS - %s"):format(shardCount,reserve,
+                shardClick and "CLICK TO DRAIN SOUL" or drainSpell and "USE DRAIN SOUL" or "LEARN DRAIN SOUL"))
             F.paintIcon(shards.icon,1,db.iconStyles[1])
         end
         if missing then
-            health.detail:SetText("CREATE A HEALTHSTONE TO KEEP READY")
+            health.detail:SetText(healthClick and "CLICK TO CREATE A HEALTHSTONE" or "CREATE A HEALTHSTONE AFTER COMBAT")
             F.paintIcon(health.icon,2,db.iconStyles[2])
         end
         if unarmored then
-            armor.detail:SetText("CAST YOUR ARMOR SPELL NOW")
+            armor.detail:SetText(armorClick and ("CLICK TO CAST "..armorSpell) or "USE YOUR ARMOR SPELL")
             F.paintIcon(armor.icon,4,db.iconStyles[4])
         end
         if unlocked then
@@ -130,10 +165,19 @@ function F.buildResourceAlerts(db)
             if not missing then health.detail:SetText("DRAG TO POSITION - HEALTHSTONE ALERT") end
             if not unarmored then armor.detail:SetText("DRAG TO POSITION - ARMOR ALERT") end
         end
-        shards:SetShown(unlocked or low)
-        health:SetShown(unlocked or missing)
-        armor:SetShown(unlocked or unarmored)
-        if not unlocked then
+        local staleShards=combat and shards.action:IsShown() and not low
+        local staleHealth=combat and health.action:IsShown() and not missing
+        local staleArmor=combat and armor.action:IsShown() and not unarmored
+        if staleShards then shards.heading:SetText("SOUL SHARDS RESTORED") shards.detail:SetText("ACTION CLEARS AFTER COMBAT") end
+        if staleHealth then health.heading:SetText("HEALTHSTONE RESTORED") health.detail:SetText("ACTION CLEARS AFTER COMBAT") end
+        if staleArmor then armor.heading:SetText("ARMOR BUFF RESTORED") armor.detail:SetText("ACTION CLEARS AFTER COMBAT") end
+        shards:SetAlpha(staleShards and .45 or 1)
+        health:SetAlpha(staleHealth and .45 or 1)
+        armor:SetAlpha(staleArmor and .45 or 1)
+        shards:SetShown(unlocked or low or staleShards)
+        health:SetShown(unlocked or missing or staleHealth)
+        armor:SetShown(unlocked or unarmored or staleArmor)
+        if not unlocked and not combat then
             local visible={}
             if low then visible[#visible+1]={shards,"shards"} end
             if missing then visible[#visible+1]={health,"health"} end
@@ -142,8 +186,14 @@ function F.buildResourceAlerts(db)
                 place(entry[1],entry[2],125+(#visible+1-2*i)*31)
             end
         end
+        if not combat then
+            setAction(shards,drainSpell,"target",low)
+            setAction(health,healthKnown,"player",missing)
+            setAction(armor,armorSpell,"player",unarmored)
+        end
     end
     local function setUnlocked(value)
+        if value and InCombatLockdown() then return end
         unlocked=value and true or false
         if unlocked then
             place(shards,"shards",187)
@@ -153,7 +203,7 @@ function F.buildResourceAlerts(db)
         shards:EnableMouse(unlocked)
         health:EnableMouse(unlocked)
         armor:EnableMouse(unlocked)
-        update(unpack(last))
+        update(unpack(last,1,8))
     end
     return update,setUnlocked
 end

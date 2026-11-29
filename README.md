@@ -4,6 +4,8 @@ A compact Warlock utility bar for World of Warcraft: Forever. It tracks Soul Sha
 
 The settings include large on-screen warnings for Soul Shards below your configured reserve and missing Demon Armor (or Demon Skin before Armor is learned), plus an optional warning when you have no Healthstone. Warnings clear when the resource or buff is restored. In **Screen alerts**, click **Move alerts** to show all three warnings, drag each one to the desired position, then click **Lock alerts**. Positions are saved for your character.
 
+Click a warning to act: low shards casts Drain Soul on your target, no Healthstone casts Create Healthstone, and missing armor casts your highest learned Demon Armor or Demon Skin. Spell actions use secure buttons. Alerts that appear for the first time during combat remain visual reminders until combat ends; an action button already active when combat begins stays available until combat ends.
+
 Copy this folder to `World of Warcraft/_forever_/Interface/AddOns/FelCovenant`, then restart the game or reload the UI. Open settings with `/fel settings` or the minimap button.
 
 The Lua files listed in `FelCovenant.toc` and the `Art` folder are the addon. `Desktop.lua`, `FelCovenant.lua`, and `Theme.lua` are older local files and are excluded from this repository.

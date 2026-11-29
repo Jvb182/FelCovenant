@@ -224,6 +224,7 @@ local function build()
     local armorPanel=section(461,"Demon Armor",C_Spell.GetSpellTexture(706) or "Interface\\Icons\\Spell_Shadow_RagingScream",{.93,.69,.48})
     local armorButton=button(armorPanel,6,134,"Cast armor","Cast your highest learned Demon Armor, or Demon Skin until you learn it.")
     local armorSpell, armorIds, armorUntil, armorState
+    local drainSpell
     local function readArmor()
         if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then
             armorState,armorUntil="Check buff",nil
@@ -735,7 +736,7 @@ local function build()
         h:GetFontString():SetTextColor(color and 1 or .70,color and 1 or .70,color and 1 or .70)
         healthIcon.badge:SetText(healthCount)
         healthWarning(healthCount==0 and healthKnown~=nil)
-        updateResourceAlerts(remainingShards,shardsReadable,healthCount,healthReadableNow,healthKnown,armorState)
+        updateResourceAlerts(remainingShards,shardsReadable,healthCount,healthReadableNow,healthKnown,armorState,drainSpell,armorSpell)
         if expiry and expiry<=now then
             holder,expiry,db.soulProtection=nil,nil,nil
         end
@@ -829,6 +830,7 @@ local function build()
             timer()
             return
         end
+        drainSpell=F.known(F.drainSoul)
         armorSpell=F.known(armorRanks)
         armorIds=armorSpell and armorRanks or skinRanks
         armorSpell=armorSpell or F.known(skinRanks)
@@ -1230,6 +1232,7 @@ local function buildSettings()
         shardScreen:SetChecked(db.screenShardAlert~=false)
         healthScreen:SetChecked(db.screenHealthAlert==true)
         armorScreen:SetChecked(db.screenArmorAlert~=false)
+        moveAlerts:SetEnabled(not InCombatLockdown())
         show:SetText(not anySections() and "Show all sections" or (bar:IsShown() and "Hide bar" or "Show bar"))
     end
     local restoreWindow=setupWindow(settings)

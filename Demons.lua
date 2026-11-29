@@ -1,13 +1,21 @@
 local _, F = ...
 local demons = {
     {688, "Imp"}, {697, "Voidwalker"}, {712, "Succubus"},
-    {691, "Felhunter"}, {30146, "Felguard"}, {713, "Incubus"}
+    {691, "Felhunter"}, {30146, "Felguard"}, {713, "Incubus"},
+    {126, "Eye of Kilrogg"}
 }
 local styleNames = {"Classic","Clean","Relic","Sigil","Spectral"}
 local atlas = "Interface\\AddOns\\FelCovenant\\Art\\DemonStyles"
+local eyeAtlas = "Interface\\AddOns\\FelCovenant\\Art\\EyeStyles"
 
 local function paint(texture, index, style)
-    if style == 1 and C_Spell.GetSpellTexture(demons[index][1]) then
+    if index == 7 and style ~= 1 then
+        local tile=style-2
+        local col=tile%2
+        local row=math.floor(tile/2)
+        texture:SetTexture(eyeAtlas)
+        texture:SetTexCoord(col/2+.005,(col+1)/2-.005,row/2+.005,(row+1)/2-.005)
+    elseif style == 1 and C_Spell.GetSpellTexture(demons[index][1]) then
         texture:SetTexture(C_Spell.GetSpellTexture(demons[index][1]))
         texture:SetTexCoord(.08,.92,.08,.92)
     else
@@ -23,6 +31,7 @@ function F.buildDemonButton(settings, db, bar, demonPane)
     if prefs.show == nil then prefs.show = false end
     prefs.styles = prefs.styles or {}
     if type(prefs.hidden) ~= "table" then prefs.hidden = {} end
+    if prefs.hidden[7] == nil then prefs.hidden[7] = true end
     local ordered,seen={},{}
     if type(prefs.order) == "table" then
         for _,index in ipairs(prefs.order) do
@@ -110,8 +119,10 @@ function F.buildDemonButton(settings, db, bar, demonPane)
     local function draw()
         local hasPet=UnitExists("pet")
         active=hasPet and current() or nil
+        local scouting=active==7
+        if scouting then active=nil end
         local index=active or preferred or 1
-        if hasPet and not active then
+        if hasPet and not active and not scouting then
             SetPortraitTexture(image,"pet")
             image:SetTexCoord(.08,.92,.08,.92)
         else
@@ -129,6 +140,7 @@ function F.buildDemonButton(settings, db, bar, demonPane)
         row:SetSize(160,31)
         row:RegisterForClicks("LeftButtonDown","LeftButtonUp")
         row:SetAttribute("type1","spell")
+        row:SetAttribute("scout",i==7)
         row.image=row:CreateTexture(nil,"ARTWORK")
         row.image:SetSize(30,30)
         row.image:SetPoint("LEFT")
@@ -137,12 +149,14 @@ function F.buildDemonButton(settings, db, bar, demonPane)
         row:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2","ADD")
         SecureHandlerWrapScript(row,"OnClick",main,[[return button, not down]], [[
             if message then
-                control:SetAttribute("spell1",self:GetAttribute("spell1"))
+                if not self:GetAttribute("scout") then
+                    control:SetAttribute("spell1",self:GetAttribute("spell1"))
+                end
                 control:GetFrameRef("flyout"):Hide()
             end
         ]])
         row:HookScript("PostClick",function(_,_,down)
-            if not down then preferred=i prefs.preferred=d[1] draw() end
+            if not down and i~=7 then preferred=i prefs.preferred=d[1] draw() end
         end)
     end
     local function refresh()
@@ -160,12 +174,14 @@ function F.buildDemonButton(settings, db, bar, demonPane)
                     row:ClearAllPoints()
                     row:SetPoint("TOPLEFT",4,-4-n*32)
                     n=n+1
-                    first=first or i
-                    if d[1]==prefs.preferred then selected=i end
+                    if i~=7 then
+                        first=first or i
+                        if d[1]==prefs.preferred then selected=i end
+                    end
                 end
             end
             local pet=current()
-            preferred=selected or (pet and learned[pet] and not prefs.hidden[pet] and pet) or first
+            preferred=selected or (pet and pet~=7 and learned[pet] and not prefs.hidden[pet] and pet) or first
             main:SetAttribute("spell1",learned[preferred])
             main:SetAttribute("hasDemons",n>0)
             fly:SetHeight(8+32*math.max(1,n))
@@ -236,7 +252,7 @@ function F.buildDemonButton(settings, db, bar, demonPane)
         title:SetText(text)
         return title
     end
-    demonCaption("GameFontNormal","Choose demons and their order",310,54)
+    demonCaption("GameFontNormal","Choose demons and scout order",310,54)
     local hint=demonCaption("GameFontHighlightSmall","Drag a demon name or handle to reorder the flyout.",310,78)
     demonCaption("GameFontNormalSmall","Show",310,112)
     demonCaption("GameFontNormalSmall","Demon",342,112)
@@ -244,7 +260,8 @@ function F.buildDemonButton(settings, db, bar, demonPane)
     for style,name in ipairs(styleNames) do
         demonCaption("GameFontNormalSmall",name,521+(style-1)*48,112)
     end
-    demonCaption("GameFontHighlightSmall","Right-click the companion to choose a demon. Shift-drag it to move.",310,444)
+    demonCaption("GameFontHighlightSmall","Eye of Kilrogg is an optional scout; it never changes your preferred demon.",310,482)
+    demonCaption("GameFontHighlightSmall","Right-click the companion to choose a demon. Shift-drag it to move.",310,505)
     local editorRows={}
     local dropLine=demonPane:CreateTexture(nil,"OVERLAY",nil,7)
     dropLine:SetColorTexture(.87,.42,1,1)

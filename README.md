@@ -2,7 +2,7 @@
 
 A compact Warlock utility bar for World of Warcraft: Forever. It tracks Soul Shards, Healthstones, Soulstones, weapon stones, Demon Armor, and Unending Breath. It also includes a summon roster and an optional standalone demon button.
 
-The settings window has **Spells** and **Demons** tabs. In **Demons**, drag a demon name or handle to set the flyout order, choose one of five icons for each demon, and hide demons you do not want in the flyout. The standalone button follows the chosen demon icon. Learned demons appear in your chosen order.
+The settings window has **Spells** and **Demons** tabs. In **Demons**, drag a demon name or handle to set the flyout order, choose one of five icons for each demon, and hide demons you do not want in the flyout. The standalone button follows the chosen demon icon. Learned demons appear in your chosen order. Eye of Kilrogg is available as an optional scout row, hidden by default. Casting the Eye does not change your preferred demon or the main button's spell.
 
 The settings include large on-screen warnings for Soul Shards below your configured reserve and missing Demon Armor (or Demon Skin before Armor is learned), plus an optional warning when you have no Healthstone. The visible warnings form one compact stack that grows downward as more appear. In **Screen alerts**, use **Alert size** to scale the entire stack from 65% to 160%. Click **Move stack**, drag any warning to position the whole stack, then click **Lock stack**. The size and position are saved for your character. Earlier individual warning positions migrate to a single stack position.
 

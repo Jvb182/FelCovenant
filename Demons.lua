@@ -200,11 +200,11 @@ function F.buildDemonButton(settings, db, bar)
         t:SetText(title)
         return t
     end
-    caption("GameFontNormal","Demon companion",16,565)
+    caption("GameFontNormal","Demon companion",16,595)
     local show=CreateFrame("CheckButton",nil,settings,"UICheckButtonTemplate")
-    show:SetPoint("TOPLEFT",11,-587)
+    show:SetPoint("TOPLEFT",11,-617)
     show:SetSize(26,26)
-    caption("GameFontHighlightSmall","Show standalone demon button",42,594)
+    caption("GameFontHighlightSmall","Show standalone demon button",42,624)
     show:SetHitRectInsets(0,-130,0,0)
     local function button(title,x,y,width)
         local b=CreateFrame("Button",nil,settings,"UIPanelButtonTemplate")
@@ -213,7 +213,7 @@ function F.buildDemonButton(settings, db, bar)
         b:SetText(title)
         return b
     end
-    local reset=button("Reset demon position",16,619,155)
+    local reset=button("Reset demon position",16,649,155)
     reset:SetScript("OnClick",function() if not InCombatLockdown() then position(true) end end)
     caption("GameFontHighlightSmall","Choose a demon to style",310,550)
     local picker=button("",310,574,134)

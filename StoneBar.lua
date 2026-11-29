@@ -735,7 +735,7 @@ local function build()
         h:GetFontString():SetTextColor(color and 1 or .70,color and 1 or .70,color and 1 or .70)
         healthIcon.badge:SetText(healthCount)
         healthWarning(healthCount==0 and healthKnown~=nil)
-        updateResourceAlerts(remainingShards,shardsReadable,healthCount,healthReadableNow,healthKnown)
+        updateResourceAlerts(remainingShards,shardsReadable,healthCount,healthReadableNow,healthKnown,armorState)
         if expiry and expiry<=now then
             holder,expiry,db.soulProtection=nil,nil,nil
         end
@@ -980,7 +980,7 @@ local function setupWindow(frame)
     db.settingsWindow=db.settingsWindow or {}
     local saved=db.settingsWindow
     local function fit(scale)
-        local limit=math.min(1.6,(UIParent:GetWidth()-16)/784,(UIParent:GetHeight()-16)/674)
+        local limit=math.min(1.6,(UIParent:GetWidth()-16)/784,(UIParent:GetHeight()-16)/704)
         return math.min(limit,math.max(.60,scale))
     end
     local function restore()
@@ -1028,7 +1028,7 @@ local function setupWindow(frame)
         frame:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",left/initial,top/initial)
         grip:SetScript("OnUpdate",function()
             local x,y=GetCursorPosition()
-            local delta=((x-x0)*784+(y0-y)*674)/(784*784+674*674)/parentScale
+            local delta=((x-x0)*784+(y0-y)*704)/(784*784+704*704)/parentScale
             local scale=fit(initial+delta)
             frame:SetScale(scale)
             frame:ClearAllPoints()
@@ -1046,7 +1046,7 @@ end
 local function buildSettings()
     settings=CreateFrame("Frame","FelCovenantSettings",UIParent,"BackdropTemplate")
     settings:SetFrameStrata("DIALOG")
-    settings:SetSize(784,674)
+    settings:SetSize(784,704)
     settings:SetClampedToScreen(true)
     settings:SetPoint("CENTER")
     settings:EnableMouse(true)
@@ -1191,7 +1191,16 @@ local function buildSettings()
         db.screenHealthAlert=self:GetChecked() and true or false
         refresh()
     end)
-    local moveAlerts=button(settings,174,108,"Move alerts","Show both alerts so you can drag them. Click again to lock their positions.",function(self)
+    local armorScreen=CreateFrame("CheckButton",nil,settings,"UICheckButtonTemplate")
+    armorScreen:SetPoint("TOPLEFT",11,-559)
+    armorScreen:SetSize(26,26)
+    local armorScreenLabel=label(settings,"GameFontHighlightSmall","Large missing-armor warning",42,-566)
+    armorScreen:SetHitRectInsets(0,-armorScreenLabel:GetStringWidth()-8,0,0)
+    armorScreen:SetScript("OnClick",function(self)
+        db.screenArmorAlert=self:GetChecked() and true or false
+        refresh()
+    end)
+    local moveAlerts=button(settings,174,108,"Move alerts","Show all alerts so you can drag them. Click again to lock their positions.",function(self)
         local unlocked=self:GetText()=="Move alerts"
         setAlertsUnlocked(unlocked)
         self:SetText(unlocked and "Lock alerts" or "Move alerts")
@@ -1220,6 +1229,7 @@ local function buildSettings()
         flip:SetChecked(db.autoFlipIndicators~=false)
         shardScreen:SetChecked(db.screenShardAlert~=false)
         healthScreen:SetChecked(db.screenHealthAlert==true)
+        armorScreen:SetChecked(db.screenArmorAlert~=false)
         show:SetText(not anySections() and "Show all sections" or (bar:IsShown() and "Hide bar" or "Show bar"))
     end
     local restoreWindow=setupWindow(settings)

@@ -259,8 +259,8 @@ local function build()
     local s = button(ss,6,134,"Create","Create a Soulstone when empty. To apply it, select a living friendly player, including yourself.")
     local portalArt=art.."SummonPortal"
     local summonPanel=section(608,"Summon",portalArt,{.43,.94,.87})
-    summonPanel.value:SetText("Group roster")
-    button(summonPanel,6,134,"Choose player","Open the party or raid summon roster.",function(self) F.toggleSummon(self,bar) end)
+    summonPanel.value:SetText("Summon desk")
+    button(summonPanel,6,134,"Open desk","Open the summon request queue and group roster.",function(self) F.toggleSummon(self,bar) end)
     local panels={sh,hs,ss,armorPanel,summonPanel}
     local icons={}
     local rimColors={{1,.22,.81},{.56,1,.16},{.65,.34,.96},{.86,.44,.79},{.67,.36,1}}
@@ -320,8 +320,9 @@ local function build()
     local healthIcon=compactButton(2,"Healthstone","Create or use","Give one Healthstone",h,F.give)
     local soulIcon=compactButton(3,"Soulstone","Create or apply to target","Apply a carried stone to yourself",s)
     local armorIcon=compactButton(4,"Demon Armor","Cast armor","Open settings",armorButton,function() settings:Show() end)
-    compactButton(5,"Summon","Choose group member","Edit summon announcement",
+    local summonIcon=compactButton(5,"Summon","Open Summon Desk","Edit summon announcement",
         function(self) F.toggleSummon(self,bar) end,F.openSummonEditor)
+    F.bindSummonIndicators(summonIcon.badge,summonPanel.value)
     local weaponStones={
         {id=7,items={13701,13700,13699,1254},spells={17953,17952,17951,6366},color={1,.42,.12}},
         {id=8,items={13603,13602,5522},spells={17728,17727,2362},color={.35,.68,1}}
@@ -1067,24 +1068,35 @@ local function buildSettings()
     local demonPane=CreateFrame("Frame",nil,settings)
     demonPane:SetAllPoints(settings)
     settings.demonPane=demonPane
+    local summonPane=CreateFrame("Frame",nil,settings)
+    summonPane:SetAllPoints(settings)
+    settings.summonPane=summonPane
     local spellTab=button(settings,310,96,"Spells","Arrange the stone bar and spell icons.",function() end)
     spellTab:ClearAllPoints()
     spellTab:SetPoint("TOPLEFT",310,-8)
     local demonTab=button(settings,414,96,"Demons","Arrange the demon flyout and its icons.",function() end)
     demonTab:ClearAllPoints()
     demonTab:SetPoint("TOPLEFT",414,-8)
+    local summonTab=button(settings,518,96,"Summons","Configure request capture and announcements.",function() end)
+    summonTab:ClearAllPoints()
+    summonTab:SetPoint("TOPLEFT",518,-8)
     local function showTab(which)
-        which=which=="demons" and "demons" or "spells"
+        which=(which=="demons" or which=="summons") and which or "spells"
         db.settingsTab=which
         spellPane:SetShown(which=="spells")
         demonPane:SetShown(which=="demons")
+        summonPane:SetShown(which=="summons")
         spellTab:SetText(which=="spells" and "[ Spells ]" or "Spells")
         demonTab:SetText(which=="demons" and "[ Demons ]" or "Demons")
+        summonTab:SetText(which=="summons" and "[ Summons ]" or "Summons")
         spellTab:SetButtonState(which=="spells" and "PUSHED" or "NORMAL",which=="spells")
         demonTab:SetButtonState(which=="demons" and "PUSHED" or "NORMAL",which=="demons")
+        summonTab:SetButtonState(which=="summons" and "PUSHED" or "NORMAL",which=="summons")
     end
     spellTab:SetScript("OnClick",function() showTab("spells") end)
     demonTab:SetScript("OnClick",function() showTab("demons") end)
+    summonTab:SetScript("OnClick",function() showTab("summons") end)
+    settings.showTab=showTab
     showTab(db.settingsTab)
     local syncRows=F.buildLayoutControls(spellPane,db,function()
         updateBreath()
@@ -1234,9 +1246,7 @@ local function buildSettings()
     moveAlerts:ClearAllPoints()
     moveAlerts:SetPoint("TOPLEFT",174,-493)
     local alertSize=slider("Alert size","alertSize",590,65,160,5,100,setAlertSize)
-    label(spellPane,"GameFontNormal","Summon announcement (/say)",310,-399)
-    label(spellPane,"GameFontHighlightSmall","Use {name} for the player. Leave blank to summon silently.",310,-422)
-    F.buildSummonField(spellPane)
+    F.buildSummonSettings(summonPane)
     local show=button(settings,14,122,"","Show or hide the stone bar.",toggleBar)
     show:ClearAllPoints()
     show:SetPoint("TOPLEFT",16,-102)

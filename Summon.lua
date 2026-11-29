@@ -25,13 +25,14 @@ end
 local messageField
 function F.openSummonEditor()
     FelCovenantSettings:Show()
+    if FelCovenantSettings.showTab then FelCovenantSettings.showTab("summons") end
     messageField:SetFocus()
     messageField:SetCursorPosition(#messageField:GetText())
 end
 
-function F.buildSummonField(parent)
+function F.buildSummonField(parent,y)
     local field=CreateFrame("Frame",nil,parent,"BackdropTemplate")
-    field:SetPoint("TOPLEFT",310,-446)
+    field:SetPoint("TOPLEFT",310,-(y or 446))
     field:SetSize(454,68)
     field:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
     field:SetBackdropColor(.025,.017,.035,1)
@@ -100,6 +101,16 @@ local function render()
     menu:SetHeight(68+math.min(pageSize,math.max(0,#members-(page-1)*pageSize))*24)
 end
 
+function F.prepareSummon(name,guid,unit)
+    if not F.public(guid) or not guid or not unit then return false end
+    local current=UnitGUID(unit)
+    if not F.public(current) or current~=guid then return false end
+    if not pending or pending.guid~=guid or pending.untilTime<GetTime() then
+        pending={name=name,guid=guid,unit=unit,untilTime=GetTime()+4}
+    end
+    return true
+end
+
 local function makeMenu(parent)
     menu=CreateFrame("Frame","FelCovenantSummonMenu",parent,"SecureHandlerStateTemplate,BackdropTemplate")
     menu:SetFrameStrata("DIALOG")
@@ -120,16 +131,14 @@ local function makeMenu(parent)
     for i=1,pageSize do
         local row=CreateFrame("Button",nil,menu,"SecureActionButtonTemplate,UIPanelButtonTemplate")
         row:SetPoint("TOPLEFT",7,-44-(i-1)*24) row:SetSize(197,23)
-        row:RegisterForClicks("AnyDown","AnyUp")
+        row:RegisterForClicks("AnyUp")
         row:SetScript("PreClick",function(self)
             if InCombatLockdown() then return end
             local m=self.member
             if not m or not m.guid or UnitGUID(m.unit)~=m.guid or not UnitIsConnected(m.unit) then
                 self:SetAttribute("type",nil) pending=nil return
             end
-            if not pending or pending.guid~=m.guid or pending.untilTime<GetTime() then
-                pending={name=m.name,guid=m.guid,untilTime=GetTime()+4}
-            end
+            F.prepareSummon(m.name,m.guid,m.unit)
         end)
         rows[i]=row
     end
@@ -163,8 +172,15 @@ end
 local events=CreateFrame("Frame")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
-for _,event in ipairs({"UNIT_SPELLCAST_SENT","UNIT_SPELLCAST_CHANNEL_START","UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED"}) do
+for _,event in ipairs({"UNIT_SPELLCAST_SENT","UNIT_SPELLCAST_CHANNEL_START","UNIT_SPELLCAST_CHANNEL_STOP","UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED"}) do
     events:RegisterUnitEvent(event,"player")
+end
+local function complete(ref,success)
+    if pending~=ref then return end
+    if success then
+        if F.onSummonCastSuccess then F.onSummonCastSuccess(ref.name,ref.guid) end
+    elseif F.onSummonCastFailed then F.onSummonCastFailed(ref.name,ref.guid) end
+    pending=nil
 end
 events:SetScript("OnEvent",function(_,event,unit,a,b,c)
     if event=="GROUP_ROSTER_UPDATE" then
@@ -178,16 +194,47 @@ events:SetScript("OnEvent",function(_,event,unit,a,b,c)
         if type(a)=="string" and a~="" and a~=pending.name and a~=pending.name:match("^[^-]+") then pending=nil return end
         pending.cast=b
         pending.untilTime=GetTime()+15
+        if F.onSummonCastStart then F.onSummonCastStart(pending.name,pending.guid) end
     elseif pending.cast and pending.cast==a and b==spellID then
-        local name=pending.name
-        pending=nil
         if event=="UNIT_SPELLCAST_CHANNEL_START" or event=="UNIT_SPELLCAST_SUCCEEDED" then
             F.closeSummon()
-            local msg=F.renderSummonMessage(F.summonMessage(),name)
-            if msg~="" then
-                local send=(C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-                if not send or not pcall(send,msg,"SAY") then F.say("The client could not send the summon announcement.") end
+            if event=="UNIT_SPELLCAST_CHANNEL_START" then
+                pending.channeled=true
+                pending.channelStart=GetTime()
+                if UnitChannelInfo then
+                    local _,_,_,_,ending=UnitChannelInfo("player")
+                    if F.public(ending) and type(ending)=="number" then pending.channelEnd=ending/1000 end
+                end
             end
+            if not pending.announced then
+                pending.announced=true
+                local msg=F.renderSummonMessage(F.summonMessage(),pending.name)
+                if msg~="" then
+                    local send=(C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+                    if not send or not pcall(send,msg,"SAY") then F.say("The client could not send the summon announcement.") end
+                end
+            end
+        end
+        if event=="UNIT_SPELLCAST_SUCCEEDED" then
+            local ref=pending
+            ref.succeeded=true
+            if not ref.channeled then
+                C_Timer.After(.25,function()
+                    if pending==ref and not ref.channeled then complete(ref,true) end
+                end)
+            end
+        elseif event=="UNIT_SPELLCAST_CHANNEL_STOP" and pending.channeled then
+            local ref=pending
+            if not F.public(c) or c then complete(ref,false)
+            else
+                local finished=ref.channelEnd and GetTime()>=ref.channelEnd-.35
+                    or not ref.channelEnd and GetTime()-(ref.channelStart or GetTime())>=4
+                C_Timer.After(.25,function()
+                    if pending==ref then complete(ref,finished and ref.succeeded) end
+                end)
+            end
+        elseif event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" then
+            complete(pending,false)
         end
     end
 end)

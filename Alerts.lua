@@ -72,6 +72,7 @@ local function makeAlert(db,iconID,title,color)
     heading:SetShadowOffset(2,-2)
     heading:SetText(title)
     frame.heading=heading
+    frame.defaultTitle=title
 
     local detail=frame:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     detail:SetPoint("TOPLEFT",59,-33)
@@ -90,22 +91,29 @@ end
 
 function F.buildResourceAlerts(db)
     local shards=makeAlert(db,1,"YOU'RE LOW ON SHARDS",{1,.22,.12})
-    local health=makeAlert(db,2,"YOU DON'T HAVE A HEALTHSTONE",{.65,1,.18})
+    local health=makeAlert(db,2,"YOU HAVE NO HEALTHSTONE",{.65,1,.18})
     local armor=makeAlert(db,4,"DEMON ARMOR IS MISSING",{.93,.46,.93})
-    health.detail:SetText("CREATE A HEALTHSTONE TO KEEP READY")
-    armor.detail:SetText("CAST YOUR ARMOR SPELL NOW")
-    db.alertPositions=db.alertPositions or {}
+    local order={{armor,"armor"},{shards,"shards"},{health,"health"}}
+    if type(db.alertStack)~="table" then
+        local top
+        if type(db.alertPositions)=="table" then
+            for _,entry in ipairs(order) do
+                local saved=db.alertPositions[entry[2]]
+                if type(saved)=="table" and type(saved.y)=="number"
+                    and (not top or saved.y>top.y) then top=saved end
+            end
+        end
+        db.alertStack={x=top and top.x or 0,y=top and top.y or 125}
+    end
+    local stack=CreateFrame("Frame",nil,UIParent)
+    stack:SetSize(390,54)
+    stack:SetMovable(true)
+    stack:SetClampedToScreen(true)
+    stack:SetPoint("CENTER",UIParent,"CENTER",
+        tonumber(db.alertStack.x) or 0,tonumber(db.alertStack.y) or 125)
     local unlocked=false
     local last={0,false,0,false,false,"Unlearned",nil,nil}
-    local function place(frame,key,defaultY)
-        local saved=db.alertPositions[key]
-        frame:ClearAllPoints()
-        frame:SetPoint("CENTER",UIParent,"CENTER",saved and saved.x or 0,saved and saved.y or defaultY)
-        if not InCombatLockdown() then
-            frame.action:ClearAllPoints()
-            frame.action:SetPoint("CENTER",UIParent,"CENTER",saved and saved.x or 0,saved and saved.y or defaultY)
-        end
-    end
+    local slots={}
     local function setAction(frame,spell,unit,active)
         if frame.actionSpell~=spell then
             frame.action:SetAttribute("type1",spell and "spell" or nil)
@@ -116,26 +124,21 @@ function F.buildResourceAlerts(db)
         frame.action.tip=spell and ("Click to cast "..spell) or "Spell not learned"
         frame.action:SetShown(active and spell and not unlocked and true or false)
     end
-    local function remember(frame,key)
-        local x,y=frame:GetCenter()
+    local function remember()
+        local x,y=stack:GetCenter()
         local cx,cy=UIParent:GetCenter()
-        if x and y and cx and cy then
-            db.alertPositions[key]={x=x-cx,y=y-cy}
-        end
+        if x and y and cx and cy then db.alertStack.x,db.alertStack.y=x-cx,y-cy end
     end
-    for _,entry in ipairs({{shards,"shards"},{health,"health"},{armor,"armor"}}) do
-        local frame,key=entry[1],entry[2]
-        frame:SetScript("OnDragStart",function(self)
-            if unlocked then self:StartMoving() end
+    for _,entry in ipairs(order) do
+        local frame=entry[1]
+        frame:SetScript("OnDragStart",function()
+            if unlocked and not InCombatLockdown() then stack:StartMoving() end
         end)
-        frame:SetScript("OnDragStop",function(self)
-            self:StopMovingOrSizing()
-            if unlocked then remember(self,key) end
+        frame:SetScript("OnDragStop",function()
+            stack:StopMovingOrSizing()
+            if unlocked then remember() end
         end)
     end
-    place(shards,"shards",187)
-    place(health,"health",125)
-    place(armor,"armor",63)
     local function update(shardCount,shardsReadable,healthCount,healthReadable,healthKnown,armorState,drainSpell,armorSpell)
         last={shardCount,shardsReadable,healthCount,healthReadable,healthKnown,armorState,drainSpell,armorSpell}
         local combat=InCombatLockdown()
@@ -161,30 +164,51 @@ function F.buildResourceAlerts(db)
             F.paintIcon(armor.icon,4,db.iconStyles[4])
         end
         if unlocked then
-            if not low then shards.detail:SetText("DRAG TO POSITION - SHARD ALERT") end
-            if not missing then health.detail:SetText("DRAG TO POSITION - HEALTHSTONE ALERT") end
-            if not unarmored then armor.detail:SetText("DRAG TO POSITION - ARMOR ALERT") end
-        end
-        local staleShards=combat and shards.action:IsShown() and not low
-        local staleHealth=combat and health.action:IsShown() and not missing
-        local staleArmor=combat and armor.action:IsShown() and not unarmored
-        if staleShards then shards.heading:SetText("SOUL SHARDS RESTORED") shards.detail:SetText("ACTION CLEARS AFTER COMBAT") end
-        if staleHealth then health.heading:SetText("HEALTHSTONE RESTORED") health.detail:SetText("ACTION CLEARS AFTER COMBAT") end
-        if staleArmor then armor.heading:SetText("ARMOR BUFF RESTORED") armor.detail:SetText("ACTION CLEARS AFTER COMBAT") end
-        shards:SetAlpha(staleShards and .45 or 1)
-        health:SetAlpha(staleHealth and .45 or 1)
-        armor:SetAlpha(staleArmor and .45 or 1)
-        shards:SetShown(unlocked or low or staleShards)
-        health:SetShown(unlocked or missing or staleHealth)
-        armor:SetShown(unlocked or unarmored or staleArmor)
-        if not unlocked and not combat then
-            local visible={}
-            if low then visible[#visible+1]={shards,"shards"} end
-            if missing then visible[#visible+1]={health,"health"} end
-            if unarmored then visible[#visible+1]={armor,"armor"} end
-            for i,entry in ipairs(visible) do
-                place(entry[1],entry[2],125+(#visible+1-2*i)*31)
+            for _,entry in ipairs(order) do
+                entry[1].heading:SetText(entry[1].defaultTitle)
+                entry[1].detail:SetText("DRAG TO MOVE THE WHOLE STACK")
             end
+        end
+        local active={[armor]=unarmored,[shards]=low,[health]=missing}
+        if not combat then
+            slots={}
+            for _,entry in ipairs(order) do
+                if unlocked or active[entry[1]] then slots[#slots+1]=entry end
+            end
+        else
+            for _,entry in ipairs(order) do
+                if active[entry[1]] then
+                    local found=false
+                    for _,slot in ipairs(slots) do
+                        if slot[1]==entry[1] then found=true break end
+                    end
+                    if not found then slots[#slots+1]=entry end
+                end
+            end
+        end
+        local shown={}
+        local x,y=stack:GetCenter()
+        local cx,cy=UIParent:GetCenter()
+        for i,entry in ipairs(slots) do
+            local frame=entry[1]
+            shown[frame]=true
+            local stale=not unlocked and not active[frame]
+            frame:ClearAllPoints()
+            frame:SetPoint("CENTER",stack,"CENTER",0,-(i-1)*60)
+            if stale then
+                frame.heading:SetText(frame==armor and "ARMOR BUFF RESTORED"
+                    or frame==shards and "SOUL SHARDS RESTORED" or "HEALTHSTONE RESTORED")
+                frame.detail:SetText("ACTION CLEARS AFTER COMBAT")
+            end
+            frame:SetAlpha(stale and .45 or 1)
+            frame:Show()
+            if not combat and x and y and cx and cy then
+                frame.action:ClearAllPoints()
+                frame.action:SetPoint("CENTER",UIParent,"CENTER",x-cx,y-cy-(i-1)*60)
+            end
+        end
+        for _,entry in ipairs(order) do
+            if not shown[entry[1]] then entry[1]:Hide() end
         end
         if not combat then
             setAction(shards,drainSpell,"target",low)
@@ -194,12 +218,8 @@ function F.buildResourceAlerts(db)
     end
     local function setUnlocked(value)
         if value and InCombatLockdown() then return end
+        if not value and unlocked and InCombatLockdown() then slots={} end
         unlocked=value and true or false
-        if unlocked then
-            place(shards,"shards",187)
-            place(health,"health",125)
-            place(armor,"armor",63)
-        end
         shards:EnableMouse(unlocked)
         health:EnableMouse(unlocked)
         armor:EnableMouse(unlocked)

@@ -2,7 +2,7 @@
 
 A compact Warlock utility bar for World of Warcraft: Forever. It tracks Soul Shards, Healthstones, Soulstones, weapon stones, Demon Armor, and Unending Breath. It also includes a summon roster and an optional standalone demon button.
 
-The settings include large on-screen warnings for Soul Shards below your configured reserve and missing Demon Armor (or Demon Skin before Armor is learned), plus an optional warning when you have no Healthstone. Warnings clear when the resource or buff is restored. In **Screen alerts**, click **Move alerts** to show all three warnings, drag each one to the desired position, then click **Lock alerts**. Positions are saved for your character.
+The settings include large on-screen warnings for Soul Shards below your configured reserve and missing Demon Armor (or Demon Skin before Armor is learned), plus an optional warning when you have no Healthstone. The visible warnings form one compact stack that grows downward as more appear. In **Screen alerts**, click **Move stack**, drag any warning to position the whole stack, then click **Lock stack**. The position is saved for your character. Earlier individual warning positions migrate to a single stack position.
 
 Click a warning to act: low shards casts Drain Soul on your target, no Healthstone casts Create Healthstone, and missing armor casts your highest learned Demon Armor or Demon Skin. Spell actions use secure buttons. Alerts that appear for the first time during combat remain visual reminders until combat ends; an action button already active when combat begins stays available until combat ends.
 

@@ -649,11 +649,13 @@ local function build()
     end
     buildBreath()
     applyLayout()
+    local updateResourceAlerts=F.buildResourceAlerts(db)
     local holder, expiry, cooldown = nil,nil,0
     local holderUnit
     local remembered=db.soulProtection
     local confirmed, learned, missingSince, notified, needsStone
     local remainingShards=0
+    local shardsReadable,healthReadableNow=false,false
     local healthCount,healthID,healthUntil,healthKnown=0,nil,0,nil
     local function createLabel(spell)
         if not spell then return "Unlearned" end
@@ -732,6 +734,7 @@ local function build()
         h:GetFontString():SetTextColor(color and 1 or .70,color and 1 or .70,color and 1 or .70)
         healthIcon.badge:SetText(healthCount)
         healthWarning(healthCount==0 and healthKnown~=nil)
+        updateResourceAlerts(remainingShards,shardsReadable,healthCount,healthReadableNow,healthKnown)
         if expiry and expiry<=now then
             holder,expiry,db.soulProtection=nil,nil,nil
         end
@@ -792,12 +795,14 @@ local function build()
     refresh = function()
         refreshWeaponStones()
         local count = C_Item.GetItemCount(6265)
-        if F.public(count) and type(count)=="number" then
+        shardsReadable=F.public(count) and type(count)=="number"
+        if shardsReadable then
             remainingShards=count
             drawShards(count)
         end
         if settings and settings:IsShown() then settings.sync() end
         local count,hid,healthReadable=F.inventory(F.health)
+        healthReadableNow=healthReadable
         if healthReadable then healthCount,healthID=count,hid end
         local _,sid,soulReadable=F.inventory(F.soul)
         if soulReadable then s.stock=sid end
@@ -1166,6 +1171,25 @@ local function buildSettings()
         applyLayout()
         refresh()
     end)
+    label(settings,"GameFontNormal","Screen alerts",16,-495)
+    local shardScreen=CreateFrame("CheckButton",nil,settings,"UICheckButtonTemplate")
+    shardScreen:SetPoint("TOPLEFT",11,-509)
+    shardScreen:SetSize(26,26)
+    local shardScreenLabel=label(settings,"GameFontHighlightSmall","Large low-shard warning",42,-516)
+    shardScreen:SetHitRectInsets(0,-shardScreenLabel:GetStringWidth()-8,0,0)
+    shardScreen:SetScript("OnClick",function(self)
+        db.screenShardAlert=self:GetChecked() and true or false
+        refresh()
+    end)
+    local healthScreen=CreateFrame("CheckButton",nil,settings,"UICheckButtonTemplate")
+    healthScreen:SetPoint("TOPLEFT",11,-534)
+    healthScreen:SetSize(26,26)
+    local healthScreenLabel=label(settings,"GameFontHighlightSmall","Large no-Healthstone warning",42,-541)
+    healthScreen:SetHitRectInsets(0,-healthScreenLabel:GetStringWidth()-8,0,0)
+    healthScreen:SetScript("OnClick",function(self)
+        db.screenHealthAlert=self:GetChecked() and true or false
+        refresh()
+    end)
     label(settings,"GameFontNormal","Summon announcement (/say)",310,-399)
     label(settings,"GameFontHighlightSmall","Use {name} for the player. Leave blank to summon silently.",310,-422)
     F.buildSummonField(settings)
@@ -1186,6 +1210,8 @@ local function buildSettings()
         size:SetEnabled(not InCombatLockdown())
         check:SetChecked(db.flashShards~=false)
         flip:SetChecked(db.autoFlipIndicators~=false)
+        shardScreen:SetChecked(db.screenShardAlert~=false)
+        healthScreen:SetChecked(db.screenHealthAlert==true)
         show:SetText(not anySections() and "Show all sections" or (bar:IsShown() and "Hide bar" or "Show bar"))
     end
     local restoreWindow=setupWindow(settings)

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cffaf80ffFel Covenant|r
 ## Author: Warlock
-## Version: 2.17.0
+## Version: 2.17.1
 ## Notes: A compact shard, Healthstone and Soulstone bar for WoW Forever.
 ## SavedVariablesPerCharacter: FelCovenantDB
 ## IconTexture: Interface\AddOns\FelCovenant\Art\CovenantSeal

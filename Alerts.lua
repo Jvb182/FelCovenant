@@ -6,6 +6,9 @@ local function makeAlert(db,iconID,title,color)
     frame:SetSize(390,54)
     frame:SetFrameStrata("HIGH")
     frame:EnableMouse(false)
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:RegisterForDrag("LeftButton")
 
     local backdrop=frame:CreateTexture(nil,"BACKGROUND")
     backdrop:SetAllPoints()
@@ -76,7 +79,33 @@ function F.buildResourceAlerts(db)
     local shards=makeAlert(db,1,"YOU'RE LOW ON SHARDS",{1,.22,.12})
     local health=makeAlert(db,2,"YOU DON'T HAVE A HEALTHSTONE",{.65,1,.18})
     health.detail:SetText("CREATE A HEALTHSTONE TO KEEP READY")
-    return function(shardCount,shardsReadable,healthCount,healthReadable,healthKnown)
+    db.alertPositions=db.alertPositions or {}
+    local unlocked=false
+    local last={0,false,0,false,false}
+    local function place(frame,key,defaultY)
+        local saved=db.alertPositions[key]
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER",UIParent,"CENTER",saved and saved.x or 0,saved and saved.y or defaultY)
+    end
+    local function remember(frame,key)
+        local x,y=frame:GetCenter()
+        local cx,cy=UIParent:GetCenter()
+        if x and y and cx and cy then
+            db.alertPositions[key]={x=x-cx,y=y-cy}
+        end
+    end
+    for _,entry in ipairs({{shards,"shards"},{health,"health"}}) do
+        local frame,key=entry[1],entry[2]
+        frame:SetScript("OnDragStart",function(self)
+            if unlocked then self:StartMoving() end
+        end)
+        frame:SetScript("OnDragStop",function(self)
+            self:StopMovingOrSizing()
+            if unlocked then remember(self,key) end
+        end)
+    end
+    local function update(shardCount,shardsReadable,healthCount,healthReadable,healthKnown)
+        last={shardCount,shardsReadable,healthCount,healthReadable,healthKnown}
         local reserve=math.max(0,tonumber(db.keep) or 20)
         local low=db.screenShardAlert~=false and shardsReadable and shardCount<reserve
         local missing=db.screenHealthAlert==true and healthReadable and healthKnown and healthCount==0
@@ -85,15 +114,30 @@ function F.buildResourceAlerts(db)
             shards.detail:SetText(("%d / %d SHARDS - COLLECT MORE"):format(shardCount,reserve))
             F.paintIcon(shards.icon,1,db.iconStyles[1])
         end
-        if missing then F.paintIcon(health.icon,2,db.iconStyles[2]) end
-        shards:SetShown(low and true or false)
-        health:SetShown(missing and true or false)
-        shards:ClearAllPoints()
-        health:ClearAllPoints()
-        if low and missing then
-            shards:SetPoint("CENTER",UIParent,"CENTER",0,154)
-            health:SetPoint("CENTER",UIParent,"CENTER",0,92)
-        elseif low then shards:SetPoint("CENTER",UIParent,"CENTER",0,125)
-        elseif missing then health:SetPoint("CENTER",UIParent,"CENTER",0,125) end
+        if missing then
+            health.detail:SetText("CREATE A HEALTHSTONE TO KEEP READY")
+            F.paintIcon(health.icon,2,db.iconStyles[2])
+        end
+        if unlocked then
+            if not low then shards.detail:SetText("DRAG TO POSITION - SHARD ALERT") end
+            if not missing then health.detail:SetText("DRAG TO POSITION - HEALTHSTONE ALERT") end
+        end
+        shards:SetShown(unlocked or low)
+        health:SetShown(unlocked or missing)
+        if not unlocked then
+            place(shards,"shards",low and missing and 154 or 125)
+            place(health,"health",low and missing and 92 or 125)
+        end
     end
+    local function setUnlocked(value)
+        unlocked=value and true or false
+        if unlocked then
+            place(shards,"shards",154)
+            place(health,"health",92)
+        end
+        shards:EnableMouse(unlocked)
+        health:EnableMouse(unlocked)
+        update(unpack(last))
+    end
+    return update,setUnlocked
 end

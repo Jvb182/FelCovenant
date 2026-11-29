@@ -1,7 +1,7 @@
 local _, F = ...
 local _, class = UnitClass("player")
 if class ~= "WARLOCK" then return end
-local db, bar, refresh, settings, applyLayout
+local db, bar, refresh, settings, applyLayout, setAlertsUnlocked
 local sectionNames={"Soul Shards","Healthstone","Soulstone","Demon Armor","Summon","Unending Breath","Firestone","Spellstone"}
 local function iconTipsOff(owner)
     return db.iconTooltips==false and owner and owner.felCovenantCompactIcon
@@ -649,7 +649,8 @@ local function build()
     end
     buildBreath()
     applyLayout()
-    local updateResourceAlerts=F.buildResourceAlerts(db)
+    local updateResourceAlerts
+    updateResourceAlerts,setAlertsUnlocked=F.buildResourceAlerts(db)
     local holder, expiry, cooldown = nil,nil,0
     local holderUnit
     local remembered=db.soulProtection
@@ -1190,6 +1191,13 @@ local function buildSettings()
         db.screenHealthAlert=self:GetChecked() and true or false
         refresh()
     end)
+    local moveAlerts=button(settings,174,108,"Move alerts","Show both alerts so you can drag them. Click again to lock their positions.",function(self)
+        local unlocked=self:GetText()=="Move alerts"
+        setAlertsUnlocked(unlocked)
+        self:SetText(unlocked and "Lock alerts" or "Move alerts")
+    end)
+    moveAlerts:ClearAllPoints()
+    moveAlerts:SetPoint("TOPLEFT",174,-493)
     label(settings,"GameFontNormal","Summon announcement (/say)",310,-399)
     label(settings,"GameFontHighlightSmall","Use {name} for the player. Leave blank to summon silently.",310,-422)
     F.buildSummonField(settings)
@@ -1219,6 +1227,10 @@ local function buildSettings()
         restoreWindow()
         settings.sync()
         syncRows()
+    end)
+    settings:HookScript("OnHide",function()
+        setAlertsUnlocked(false)
+        moveAlerts:SetText("Move alerts")
     end)
     settings:Hide()
     table.insert(UISpecialFrames,"FelCovenantSettings")

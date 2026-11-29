@@ -95,20 +95,46 @@ function F.roster()
 end
 
 function F.aura(unit, ids, filter)
-    local getter=C_UnitAuras.GetAuraDataBySpellID or C_UnitAuras.GetAuraDataBySpellName
-    if not getter then return nil,false end
-    local queried={}
-    for _,id in ipairs(ids) do
-        local key=id
-        if not C_UnitAuras.GetAuraDataBySpellID then key=C_Spell.GetSpellName(id) end
-        if key and not queried[key] then
-            queried[key]=true
-            local ok,a=pcall(getter,unit,key,filter)
+    local api=C_UnitAuras
+    if not api then return nil,false end
+    local byID=unit=="player" and api.GetPlayerAuraBySpellID or api.GetUnitAuraBySpellID
+    if byID then
+        for _,id in ipairs(ids) do
+            local ok,a
+            if unit=="player" then ok,a=pcall(byID,id)
+            else ok,a=pcall(byID,unit,id) end
             if not ok or not public(a) then return nil,false end
             if a then return a,true end
         end
     end
-    return nil,next(queried)~=nil
+    local names,queried={},{}
+    local byName=api.GetAuraDataBySpellName
+    for _,id in ipairs(ids) do
+        local name=C_Spell.GetSpellName(id)
+        if public(name) and name then
+            names[name]=true
+            if byName and not queried[name] then
+                queried[name]=true
+                local ok,a=pcall(byName,unit,name,filter)
+                if not ok or not public(a) then return nil,false end
+                if a then return a,true end
+            end
+        end
+    end
+    local byIndex=api.GetAuraDataByIndex
+    if byIndex then
+        local wanted={}
+        for _,id in ipairs(ids) do wanted[id]=true end
+        for index=1,80 do
+            local ok,a=pcall(byIndex,unit,index,filter)
+            if not ok or not public(a) then return nil,false end
+            if not a then return nil,true end
+            if public(a.spellId) and wanted[a.spellId] then return a,true end
+            if public(a.name) and names[a.name] then return a,true end
+        end
+        return nil,false
+    end
+    return nil,byID~=nil or next(queried)~=nil
 end
 
 function F.soulHolder(members,previous)

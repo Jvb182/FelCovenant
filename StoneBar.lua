@@ -1,7 +1,7 @@
 local _, F = ...
 local _, class = UnitClass("player")
 if class ~= "WARLOCK" then return end
-local db, bar, refresh, settings, applyLayout, setAlertsUnlocked
+local db, bar, refresh, settings, applyLayout, setAlertsUnlocked, setAlertSize
 local sectionNames={"Soul Shards","Healthstone","Soulstone","Demon Armor","Summon","Unending Breath","Firestone","Spellstone"}
 local function iconTipsOff(owner)
     return db.iconTooltips==false and owner and owner.felCovenantCompactIcon
@@ -651,7 +651,7 @@ local function build()
     buildBreath()
     applyLayout()
     local updateResourceAlerts
-    updateResourceAlerts,setAlertsUnlocked=F.buildResourceAlerts(db)
+    updateResourceAlerts,setAlertsUnlocked,setAlertSize=F.buildResourceAlerts(db)
     local holder, expiry, cooldown = nil,nil,0
     local holderUnit
     local remembered=db.soulProtection
@@ -982,7 +982,7 @@ local function setupWindow(frame)
     db.settingsWindow=db.settingsWindow or {}
     local saved=db.settingsWindow
     local function fit(scale)
-        local limit=math.min(1.6,(UIParent:GetWidth()-16)/784,(UIParent:GetHeight()-16)/704)
+        local limit=math.min(1.6,(UIParent:GetWidth()-16)/784,(UIParent:GetHeight()-16)/744)
         return math.min(limit,math.max(.60,scale))
     end
     local function restore()
@@ -1030,7 +1030,7 @@ local function setupWindow(frame)
         frame:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",left/initial,top/initial)
         grip:SetScript("OnUpdate",function()
             local x,y=GetCursorPosition()
-            local delta=((x-x0)*784+(y0-y)*704)/(784*784+704*704)/parentScale
+            local delta=((x-x0)*784+(y0-y)*744)/(784*784+744*744)/parentScale
             local scale=fit(initial+delta)
             frame:SetScale(scale)
             frame:ClearAllPoints()
@@ -1048,7 +1048,7 @@ end
 local function buildSettings()
     settings=CreateFrame("Frame","FelCovenantSettings",UIParent,"BackdropTemplate")
     settings:SetFrameStrata("DIALOG")
-    settings:SetSize(784,704)
+    settings:SetSize(784,744)
     settings:SetClampedToScreen(true)
     settings:SetPoint("CENTER")
     settings:EnableMouse(true)
@@ -1104,7 +1104,7 @@ local function buildSettings()
     local caption=label(settings,"GameFontHighlight","Flash when low or out of shards",43,-200)
     check:SetHitRectInsets(0,-caption:GetStringWidth()-8,0,0)
     check:SetScript("OnClick",function(self) db.flashShards=self:GetChecked() and true or false refresh() end)
-    local function slider(title,key,y,lo,hi,step,default)
+    local function slider(title,key,y,lo,hi,step,default,onChanged)
         local titleText=label(settings,"GameFontHighlight",title,16,-y)
         local control=CreateFrame("Slider",nil,settings,"OptionsSliderTemplate")
         for _,part in ipairs({"Low","High","Text"}) do if control[part] then control[part]:Hide() end end
@@ -1121,7 +1121,7 @@ local function buildSettings()
             local n=math.floor(value+.5)
             db[key]=n
             valueText(n)
-            appearance()
+            if onChanged then onChanged() else appearance() end
         end)
         return control
     end
@@ -1209,6 +1209,7 @@ local function buildSettings()
     end)
     moveAlerts:ClearAllPoints()
     moveAlerts:SetPoint("TOPLEFT",174,-493)
+    local alertSize=slider("Alert size","alertSize",590,65,160,5,100,setAlertSize)
     label(settings,"GameFontNormal","Summon announcement (/say)",310,-399)
     label(settings,"GameFontHighlightSmall","Use {name} for the player. Leave blank to summon silently.",310,-422)
     F.buildSummonField(settings)
@@ -1233,6 +1234,7 @@ local function buildSettings()
         healthScreen:SetChecked(db.screenHealthAlert==true)
         armorScreen:SetChecked(db.screenArmorAlert~=false)
         moveAlerts:SetEnabled(not InCombatLockdown())
+        alertSize:SetEnabled(not InCombatLockdown())
         show:SetText(not anySections() and "Show all sections" or (bar:IsShown() and "Hide bar" or "Show bar"))
     end
     local restoreWindow=setupWindow(settings)

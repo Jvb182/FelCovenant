@@ -106,7 +106,12 @@ function F.buildResourceAlerts(db)
         db.alertStack={x=top and top.x or 0,y=top and top.y or 125}
     end
     local stack=CreateFrame("Frame",nil,UIParent)
-    stack:SetSize(390,54)
+    local function alertScale()
+        local value=tonumber(db.alertSize) or 100
+        return math.max(65,math.min(160,value))/100
+    end
+    local scale=alertScale()
+    stack:SetSize(390*scale,54*scale)
     stack:SetMovable(true)
     stack:SetClampedToScreen(true)
     stack:SetPoint("CENTER",UIParent,"CENTER",
@@ -131,6 +136,8 @@ function F.buildResourceAlerts(db)
     end
     for _,entry in ipairs(order) do
         local frame=entry[1]
+        frame.row=CreateFrame("Frame",nil,UIParent)
+        frame.row:SetSize(1,1)
         frame:SetScript("OnDragStart",function()
             if unlocked and not InCombatLockdown() then stack:StartMoving() end
         end)
@@ -193,8 +200,10 @@ function F.buildResourceAlerts(db)
             local frame=entry[1]
             shown[frame]=true
             local stale=not unlocked and not active[frame]
+            frame.row:ClearAllPoints()
+            frame.row:SetPoint("CENTER",stack,"CENTER",0,-(i-1)*60*scale)
             frame:ClearAllPoints()
-            frame:SetPoint("CENTER",stack,"CENTER",0,-(i-1)*60)
+            frame:SetPoint("CENTER",frame.row,"CENTER")
             if stale then
                 frame.heading:SetText(frame==armor and "ARMOR BUFF RESTORED"
                     or frame==shards and "SOUL SHARDS RESTORED" or "HEALTHSTONE RESTORED")
@@ -204,7 +213,7 @@ function F.buildResourceAlerts(db)
             frame:Show()
             if not combat and x and y and cx and cy then
                 frame.action:ClearAllPoints()
-                frame.action:SetPoint("CENTER",UIParent,"CENTER",x-cx,y-cy-(i-1)*60)
+                frame.action:SetPoint("CENTER",UIParent,"CENTER",x-cx,y-cy-(i-1)*60*scale)
             end
         end
         for _,entry in ipairs(order) do
@@ -225,5 +234,16 @@ function F.buildResourceAlerts(db)
         armor:EnableMouse(unlocked)
         update(unpack(last,1,8))
     end
-    return update,setUnlocked
+    local function setSize()
+        if InCombatLockdown() then return end
+        scale=alertScale()
+        stack:SetSize(390*scale,54*scale)
+        for _,entry in ipairs(order) do
+            entry[1]:SetScale(scale)
+            entry[1].action:SetSize(390*scale,54*scale)
+        end
+        update(unpack(last,1,8))
+    end
+    setSize()
+    return update,setUnlocked,setSize
 end

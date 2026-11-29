@@ -17,11 +17,25 @@ local function paint(texture, index, style)
     end
 end
 
-function F.buildDemonButton(settings, db, bar)
+function F.buildDemonButton(settings, db, bar, demonPane)
     db.demonButton = db.demonButton or {}
     local prefs = db.demonButton
     if prefs.show == nil then prefs.show = false end
     prefs.styles = prefs.styles or {}
+    if type(prefs.hidden) ~= "table" then prefs.hidden = {} end
+    local ordered,seen={},{}
+    if type(prefs.order) == "table" then
+        for _,index in ipairs(prefs.order) do
+            if type(index)=="number" and demons[index] and not seen[index] then
+                ordered[#ordered+1]=index
+                seen[index]=true
+            end
+        end
+    end
+    for index=1,#demons do
+        if not seen[index] then ordered[#ordered+1]=index end
+    end
+    prefs.order=ordered
     local main = CreateFrame("Button","FelCovenantDemonButton",UIParent,"SecureActionButtonTemplate,SecureHandlerBaseTemplate")
     main:Hide()
     main:SetSize(40,40)
@@ -134,13 +148,14 @@ function F.buildDemonButton(settings, db, bar)
     local function refresh()
         if not InCombatLockdown() then
             local first,selected,n=nil,nil,0
-            for i,d in ipairs(demons) do
+            for _,i in ipairs(prefs.order) do
+                local d=demons[i]
                 local spell=F.known({d[1]})
                 learned[i]=spell
                 local row=rows[i]
-                row:SetShown(spell~=nil)
+                row:SetShown(spell~=nil and not prefs.hidden[i])
                 row:SetAttribute("spell1",spell)
-                if spell then
+                if spell and not prefs.hidden[i] then
                     row.title:SetText(spell)
                     row:ClearAllPoints()
                     row:SetPoint("TOPLEFT",4,-4-n*32)
@@ -150,7 +165,7 @@ function F.buildDemonButton(settings, db, bar)
                 end
             end
             local pet=current()
-            preferred=selected or (learned[pet] and pet) or first
+            preferred=selected or (pet and learned[pet] and not prefs.hidden[pet] and pet) or first
             main:SetAttribute("spell1",learned[preferred])
             main:SetAttribute("hasDemons",n>0)
             fly:SetHeight(8+32*math.max(1,n))
@@ -215,44 +230,171 @@ function F.buildDemonButton(settings, db, bar)
     end
     local reset=button("Reset demon position",16,689,155)
     reset:SetScript("OnClick",function() if not InCombatLockdown() then position(true) end end)
-    caption("GameFontHighlightSmall","Choose a demon to style",310,550)
-    local picker=button("",310,574,134)
-    local previews={}
-    local viewed=1
+    local function demonCaption(font,text,x,y)
+        local title=demonPane:CreateFontString(nil,"OVERLAY",font)
+        title:SetPoint("TOPLEFT",x,-y)
+        title:SetText(text)
+        return title
+    end
+    demonCaption("GameFontNormal","Choose demons and their order",310,54)
+    local hint=demonCaption("GameFontHighlightSmall","Drag a demon name or handle to reorder the flyout.",310,78)
+    demonCaption("GameFontNormalSmall","Show",310,112)
+    demonCaption("GameFontNormalSmall","Demon",342,112)
+    demonCaption("GameFontNormalSmall","Order",425,112)
+    for style,name in ipairs(styleNames) do
+        demonCaption("GameFontNormalSmall",name,521+(style-1)*48,112)
+    end
+    demonCaption("GameFontHighlightSmall","Right-click the companion to choose a demon. Shift-drag it to move.",310,444)
+    local editorRows={}
+    local dropLine=demonPane:CreateTexture(nil,"OVERLAY",nil,7)
+    dropLine:SetColorTexture(.87,.42,1,1)
+    dropLine:SetSize(195,3)
+    dropLine:Hide()
+    local activeDrag
+    local function slotAtCursor()
+        local x,y=GetCursorPosition()
+        local scale=UIParent:GetEffectiveScale()
+        x,y=x/scale,y/scale
+        local first,last=editorRows[1].handle,editorRows[#editorRows].handle
+        if x<first:GetLeft()-85 or x>first:GetRight()+5
+            or y>first:GetTop()+6 or y<last:GetBottom()-6 then return nil end
+        local nearest,distance
+        for slot,row in ipairs(editorRows) do
+            local middle=(row.handle:GetTop()+row.handle:GetBottom())/2
+            local delta=math.abs(y-middle)
+            if not distance or delta<distance then nearest,distance=slot,delta end
+        end
+        return nearest
+    end
+    local function updateDrop(source)
+        local target=slotAtCursor()
+        if not target or target==source then dropLine:Hide() return end
+        local y=135+(target-1)*46+(target>source and 39 or -3)
+        dropLine:ClearAllPoints()
+        dropLine:SetPoint("TOPLEFT",demonPane,"TOPLEFT",337,-y)
+        dropLine:Show()
+    end
     local function sync()
+        local edit=not InCombatLockdown()
         show:SetChecked(prefs.show~=false)
-        show:SetEnabled(not InCombatLockdown())
-        reset:SetEnabled(not InCombatLockdown())
-        picker:SetText(demons[viewed][2].."  >")
-        for style,b in ipairs(previews) do
-            paint(b.image,viewed,style)
-            b.check:SetShown(style==(prefs.styles[viewed] or 3))
+        show:SetEnabled(edit)
+        reset:SetEnabled(edit)
+        hint:SetText(edit and "Drag a demon name or handle to reorder the flyout." or "Arrange demons after combat.")
+        for slot,row in ipairs(editorRows) do
+            local index=prefs.order[slot]
+            row.name:SetText(demons[index][2])
+            local known=F.known({demons[index][1]})~=nil
+            row.name:SetTextColor(known and 1 or .55,known and 1 or .55,known and 1 or .55)
+            row.show:SetChecked(not prefs.hidden[index])
+            row.show:SetEnabled(edit)
+            row.handle:SetEnabled(edit)
+            row.dragName:SetEnabled(edit)
+            for style,choice in ipairs(row.choices) do
+                paint(choice.image,index,style)
+                local selected=style==(styleNames[prefs.styles[index]] and prefs.styles[index] or 3)
+                choice.check:SetShown(selected)
+                choice.edge:SetShown(selected)
+                choice:SetEnabled(edit)
+            end
+        end
+    end
+    local function beginDrag(widget,slot)
+        if InCombatLockdown() then return end
+        activeDrag=widget
+        editorRows[slot].name:SetTextColor(1,.68,1)
+        GameTooltip:Hide()
+        widget:SetScript("OnUpdate",function() updateDrop(slot) end)
+    end
+    local function endDrag(widget,slot)
+        if activeDrag~=widget then return end
+        widget:SetScript("OnUpdate",nil)
+        activeDrag=nil
+        dropLine:Hide()
+        if InCombatLockdown() then sync() return end
+        local target=slotAtCursor()
+        if target and target~=slot then
+            local index=table.remove(prefs.order,slot)
+            table.insert(prefs.order,target,index)
+            refresh()
+        end
+        sync()
+    end
+    for slot=1,#demons do
+        local y=133+(slot-1)*46
+        local row={choices={}}
+        editorRows[slot]=row
+        row.name=demonCaption("GameFontHighlightSmall","",342,y+8)
+        row.show=CreateFrame("CheckButton",nil,demonPane,"UICheckButtonTemplate")
+        row.show:SetSize(26,26)
+        row.show:SetPoint("TOPLEFT",307,-y)
+        row.show:SetScript("OnClick",function(self)
+            if InCombatLockdown() then sync() return end
+            prefs.hidden[prefs.order[slot]]=not self:GetChecked()
+            refresh()
+            sync()
+        end)
+        row.handle=CreateFrame("Button",nil,demonPane,"UIPanelButtonTemplate")
+        row.handle:SetSize(87,23)
+        row.handle:SetPoint("TOPLEFT",425,-y)
+        row.handle:SetText("Drag")
+        row.dragName=CreateFrame("Button",nil,demonPane)
+        row.dragName:SetPoint("TOPLEFT",341,-y)
+        row.dragName:SetSize(81,26)
+        for _,widget in ipairs({row.handle,row.dragName}) do
+            widget:RegisterForDrag("LeftButton")
+            widget:SetScript("OnDragStart",function(self) beginDrag(self,slot) end)
+            widget:SetScript("OnDragStop",function(self) endDrag(self,slot) end)
+            widget:SetScript("OnEnter",function(self)
+                GameTooltip:SetOwner(self,"ANCHOR_TOP")
+                GameTooltip:SetText("Drag to reorder")
+                GameTooltip:Show()
+            end)
+            widget:SetScript("OnLeave",GameTooltip_Hide)
+        end
+        for style=1,#styleNames do
+            local choice=CreateFrame("Button",nil,demonPane)
+            choice:SetSize(32,32)
+            choice:SetPoint("TOPLEFT",525+(style-1)*48,-y+2)
+            choice.edge=choice:CreateTexture(nil,"BACKGROUND")
+            choice.edge:SetAllPoints()
+            choice.edge:SetColorTexture(.78,.56,1,1)
+            choice.image=choice:CreateTexture(nil,"ARTWORK")
+            choice.image:SetPoint("TOPLEFT",2,-2)
+            choice.image:SetPoint("BOTTOMRIGHT",-2,2)
+            choice.check=choice:CreateTexture(nil,"OVERLAY")
+            choice.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+            choice.check:SetSize(18,18)
+            choice.check:SetPoint("BOTTOMRIGHT",4,-3)
+            choice:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+            choice:SetScript("OnClick",function()
+                if InCombatLockdown() then return end
+                prefs.styles[prefs.order[slot]]=style
+                draw()
+                sync()
+            end)
+            row.choices[style]=choice
         end
     end
     show:SetScript("OnClick",function(self)
         if not InCombatLockdown() then prefs.show=self:GetChecked() and true or false refresh() end
         sync()
     end)
-    picker:SetScript("OnClick",function() viewed=viewed%#demons+1 sync() end)
-    for style,name in ipairs(styleNames) do
-        local x=468+(style-1)*60
-        caption("GameFontNormalSmall",name,x,550)
-        local b=CreateFrame("Button",nil,settings)
-        previews[style]=b
-        b:SetSize(36,36)
-        b:SetPoint("TOPLEFT",x,-572)
-        b.image=b:CreateTexture(nil,"ARTWORK")
-        b.image:SetAllPoints()
-        b.check=b:CreateTexture(nil,"OVERLAY")
-        b.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
-        b.check:SetSize(18,18)
-        b.check:SetPoint("BOTTOMRIGHT",4,-3)
-        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
-        b:SetScript("OnClick",function() prefs.styles[viewed]=style draw() sync() end)
-    end
-    caption("GameFontHighlightSmall","Right-click the companion to summon and remember a demon.",310,619)
+    demonPane:RegisterEvent("PLAYER_REGEN_ENABLED")
+    demonPane:RegisterEvent("PLAYER_REGEN_DISABLED")
+    demonPane:SetScript("OnEvent",function()
+        if activeDrag and InCombatLockdown() then
+            activeDrag:SetScript("OnUpdate",nil)
+            activeDrag=nil
+            dropLine:Hide()
+        end
+        if demonPane:IsVisible() then sync() end
+    end)
+    demonPane:SetScript("OnHide",function()
+        if activeDrag then activeDrag:SetScript("OnUpdate",nil) activeDrag=nil end
+        dropLine:Hide()
+    end)
+    demonPane:SetScript("OnShow",sync)
     refresh()
-    viewed=preferred or 1
     settings:HookScript("OnShow",sync)
     local events=CreateFrame("Frame")
     for _,event in ipairs({"UNIT_PET","UNIT_HEALTH","SPELLS_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do events:RegisterEvent(event) end

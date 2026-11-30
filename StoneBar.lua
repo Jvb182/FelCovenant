@@ -885,6 +885,14 @@ local function build()
     end
     casts:SetScript("OnEvent",function(_,event,unit,a,b,c)
         if unit~="player" then return end
+        if event=="UNIT_SPELLCAST_SUCCEEDED" and F.public(b) and b then
+            local spell=C_Spell.GetSpellName(b)
+            if F.public(spell) and spell and (spell==armorSpell or spell==healthKnown) then
+                -- The cast can succeed before the aura or the bag count updates.
+                C_Timer.After(.15,refresh)
+                C_Timer.After(.75,refresh)
+            end
+        end
         if event=="UNIT_SPELLCAST_SENT" then
             if not F.isSoulApplication(c) or not F.public(b) or not b or not F.public(a) or type(a)~="string" or a=="" then return end
             local name=a

@@ -9,6 +9,7 @@ local atlas = "Interface\\AddOns\\FelCovenant\\Art\\DemonStyles"
 local eyeAtlas = "Interface\\AddOns\\FelCovenant\\Art\\EyeStyles"
 
 local function paint(texture, index, style)
+    style = styleNames[style] and style or 3
     if index == 7 and style ~= 1 then
         local tile=style-2
         local col=tile%2

@@ -426,15 +426,16 @@ local function build()
             stone.icon.badge:SetText(readable and count or "?")
             stone.button:SetText(combat and "After combat" or not readable and "Check bags" or item and "Apply" or spell and "Create" or "Unlearned")
             if not combat then
-                local macro
-                if readable and item then
-                    macro="/use [nocombat] item:"..item.."\n/use [nocombat] 16"
-                elseif readable and spell then
-                    macro="/cast [nocombat] "..spell
-                end
+                local macro=readable and item and ("/use [nocombat] item:"..item.."\n/use [nocombat] 16") or nil
+                local createSpell=readable and not item and spell or nil
+                local kind=macro and "macro" or createSpell and "spell" or "nil"
                 for _,b in ipairs({stone.button,stone.icon}) do
-                    b:SetAttribute("type1",macro and "macro" or nil)
+                    b:SetAttribute("spell1",createSpell)
                     b:SetAttribute("macrotext1",macro)
+                    if b.stoneAction~=kind then
+                        RegisterAttributeDriver(b,"type1","[combat] nil; "..kind)
+                        b.stoneAction=kind
+                    end
                 end
             end
         end

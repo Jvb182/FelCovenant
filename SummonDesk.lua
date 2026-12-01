@@ -5,7 +5,7 @@ local defaultKeywords="1\n123\nsum\nsumm\nsummon\nsummon pls\nsummon please"
 local queue={}
 local menu,launcher,badge,panelValue
 local page=1
-local chatUnavailable=false
+local chatUnavailable={}
 
 local function prefs()
     FelCovenantDB=FelCovenantDB or {}
@@ -42,26 +42,20 @@ local function find(name,guid)
     end
 end
 
+local function retryRemaining(item,now,timeout)
+    return math.max(0,math.ceil(timeout-(now-item.arrivalAt)))
+end
+
 local function counts()
-    local waiting,awaiting=0,0
+    local waiting,awaiting,retries=0,0,0
+    local now,timeout=GetTime(),prefs().arrival
     for _,item in ipairs(queue) do
-        if item.state=="awaiting" then awaiting=awaiting+1
-        else waiting=waiting+1 end
+        if item.state=="awaiting" then
+            if retryRemaining(item,now,timeout)==0 then retries=retries+1
+            else awaiting=awaiting+1 end
+        elseif item.state~="casting" then waiting=waiting+1 end
     end
-    return waiting,awaiting
-end
-
-local function updateIndicators()
-    local waiting,awaiting=counts()
-    if badge then badge:SetText(waiting>0 and tostring(waiting) or "") end
-    if panelValue then
-        panelValue:SetText(waiting>0 and (waiting.." waiting") or awaiting>0 and (awaiting.." awaiting") or "Summon desk")
-    end
-end
-
-function F.bindSummonIndicators(iconBadge,fullValue)
-    badge,panelValue=iconBadge,fullValue
-    updateIndicators()
+    return waiting,awaiting,retries
 end
 
 local function memberFor(item,members)
@@ -76,6 +70,38 @@ local function memberFor(item,members)
             if F.public(guid) and guid==item.guid then item.name=name return candidate end
         end
     end
+end
+
+local function availability(unit)
+    if not unit then return "Unavailable" end
+    local online,dead=UnitIsConnected(unit),UnitIsDeadOrGhost(unit)
+    if not F.public(online) or not F.public(dead) then return "Unavailable" end
+    if not online then return "Offline" end
+    if dead then return "Dead" end
+end
+
+local function updateIndicators()
+    local waiting,awaiting,retries=counts()
+    local ready=0
+    local combat=InCombatLockdown()
+    if not combat and waiting+retries>0 and F.known({ritualID}) then
+        local members,now,timeout=F.roster(),GetTime(),prefs().arrival
+        for _,item in ipairs(queue) do
+            if item.state~="casting" and (item.state~="awaiting" or retryRemaining(item,now,timeout)==0)
+                and not availability(memberFor(item,members)) then ready=ready+1 end
+        end
+    end
+    if badge then badge:SetText(ready>0 and tostring(ready) or "") end
+    if panelValue then
+        panelValue:SetText(combat and #queue>0 and "Summons paused"
+            or ready>0 and (ready.." to summon") or waiting>0 and (waiting.." waiting")
+            or awaiting+retries>0 and ((awaiting+retries).." awaiting") or "Summon desk")
+    end
+end
+
+function F.bindSummonIndicators(iconBadge,fullValue)
+    badge,panelValue=iconBadge,fullValue
+    updateIndicators()
 end
 
 local function rosterReadable(members)
@@ -145,6 +171,7 @@ function F.onSummonCastFailed(name,guid)
     local item=find(name,guid)
     if item and item.state=="casting" then
         item.state="waiting"
+        item.interrupted=true
         item.nearChecks=0
         updateIndicators()
         if render then render() end
@@ -180,7 +207,7 @@ local function makeMenu()
     menu=CreateFrame("Frame","FelCovenantSummonDesk",UIParent,"BackdropTemplate")
     menu:SetFrameStrata("DIALOG")
     menu:SetClampedToScreen(true)
-    menu:SetSize(344,374)
+    menu:SetSize(500,398)
     menu:SetScale(prefs().size/100)
     menu:SetMovable(true)
     menu:EnableMouse(true)
@@ -205,19 +232,33 @@ local function makeMenu()
     menu.close=close
     menu.status=menu:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     menu.status:SetPoint("TOPLEFT",12,-36)
-    menu.status:SetWidth(320)
+    menu.status:SetWidth(476)
     menu.status:SetJustifyH("LEFT")
+    menu.hint=menu:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    menu.hint:SetPoint("TOPLEFT",12,-55)
+    menu.hint:SetWidth(476)
+    menu.hint:SetJustifyH("LEFT")
     local line=menu:CreateTexture(nil,"ARTWORK")
-    line:SetPoint("TOPLEFT",10,-55)
-    line:SetSize(324,2)
+    line:SetPoint("TOPLEFT",10,-80)
+    line:SetSize(480,2)
     line:SetColorTexture(.52,.25,.68,.8)
     menu.rows={}
     for i=1,pageSize do
-        local y=-63-(i-1)*33
+        local y=-87-(i-1)*33
         local row={}
+        row.name=menu:CreateFontString(nil,"OVERLAY","GameFontNormal")
+        row.name:SetPoint("LEFT",menu,"TOPLEFT",12,y-14)
+        row.name:SetWidth(144)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row.status=menu:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        row.status:SetPoint("LEFT",menu,"TOPLEFT",162,y-14)
+        row.status:SetWidth(156)
+        row.status:SetJustifyH("LEFT")
+        row.status:SetWordWrap(false)
         row.action=CreateFrame("Button",nil,menu,"SecureActionButtonTemplate,UIPanelButtonTemplate")
-        row.action:SetPoint("TOPLEFT",10,y)
-        row.action:SetSize(250,29)
+        row.action:SetPoint("TOPLEFT",321,y)
+        row.action:SetSize(109,29)
         row.action:RegisterForClicks("AnyUp")
         row.action:SetScript("PreClick",function(self)
             if InCombatLockdown() then return end
@@ -230,17 +271,10 @@ local function makeMenu()
                 return
             end
         end)
-        row.done=CreateFrame("Button",nil,menu,"UIPanelButtonTemplate")
-        row.done:SetPoint("TOPLEFT",264,y)
-        row.done:SetSize(45,29)
-        row.done:SetText("Done")
-        row.done:SetScript("OnClick",function()
-            if not InCombatLockdown() and row.item then remove(row.item) render() end
-        end)
         row.remove=CreateFrame("Button",nil,menu,"UIPanelButtonTemplate")
-        row.remove:SetPoint("TOPLEFT",312,y)
-        row.remove:SetSize(23,29)
-        row.remove:SetText("X")
+        row.remove:SetPoint("TOPLEFT",434,y)
+        row.remove:SetSize(56,29)
+        row.remove:SetText("Remove")
         row.remove:SetScript("OnClick",function()
             if not InCombatLockdown() and row.item then remove(row.item) render() end
         end)
@@ -248,8 +282,8 @@ local function makeMenu()
     end
     local addTarget=CreateFrame("Button",nil,menu,"UIPanelButtonTemplate")
     addTarget:SetPoint("BOTTOMLEFT",10,9)
-    addTarget:SetSize(84,25)
-    addTarget:SetText("+ Target")
+    addTarget:SetSize(128,25)
+    addTarget:SetText("Add current target")
     addTarget:SetScript("OnClick",function()
         if InCombatLockdown() then return end
         local members=F.roster()
@@ -260,9 +294,9 @@ local function makeMenu()
     end)
     menu.addTarget=addTarget
     local group=CreateFrame("Button",nil,menu,"UIPanelButtonTemplate")
-    group:SetPoint("BOTTOMLEFT",99,9)
-    group:SetSize(84,25)
-    group:SetText("All group")
+    group:SetPoint("BOTTOMLEFT",144,9)
+    group:SetSize(99,25)
+    group:SetText("Group roster")
     group:SetScript("OnClick",function(self) F.toggleGroupRoster(self,UIParent) end)
     menu.group=group
     for i=1,2 do
@@ -276,6 +310,30 @@ local function makeMenu()
     menu:SetScript("OnHide",function() F.closeSummon() end)
 end
 
+local function requestHint(db)
+    if not IsInGroup() then return "Join a party or raid to summon group members." end
+    local channel
+    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        if db.raid then channel="instance chat" end
+    elseif IsInRaid() then
+        if db.raid then channel="raid chat" end
+    elseif db.party then channel="party chat" end
+    channel=channel or (db.whisper and "a whisper")
+    if channel then
+        local phrase=db.keywords:match("[^\r\n]+")
+        for line in db.keywords:gmatch("[^\r\n]+") do
+            if clean(line)=="summon" then phrase=line break end
+            if clean(phrase)=="" then phrase=line end
+        end
+        if phrase and clean(phrase)~="" then
+            local example=clean(phrase)
+            if #example<=40 then return ("Ask a group member to send \"%s\" in %s."):format(example,channel) end
+            return ("Ask a group member to send a configured request phrase in %s."):format(channel)
+        end
+    end
+    return "Use Add current target to queue a player, or Group roster to summon directly."
+end
+
 render=function()
     updateIndicators()
     if not menu or not menu:IsShown() then return end
@@ -283,18 +341,16 @@ render=function()
     local list=ordered()
     local pages=math.max(1,math.ceil(#list/pageSize))
     page=math.min(page,pages)
-    local waiting,awaiting=counts()
+    local waiting,awaiting,retries=counts()
     if combat then
-        local nextItem=list[1]
-        menu.status:SetText(("%d waiting  |  %d awaiting  |  next: %s (after combat)"):format(
-            waiting,awaiting,nextItem and nextItem.name:match("^[^-]+") or "none"))
+        menu.status:SetText("Summoning paused during combat")
+        menu.hint:SetText(("%d waiting  |  %d awaiting arrival  |  %d overdue"):format(waiting,awaiting,retries))
         menu.close:SetEnabled(false)
         menu.addTarget:SetEnabled(false)
         menu.group:SetEnabled(false)
         menu.prev:SetEnabled(false)
         menu.next:SetEnabled(false)
         for _,row in ipairs(menu.rows) do
-            row.done:SetEnabled(false)
             row.remove:SetEnabled(false)
         end
         return
@@ -302,32 +358,47 @@ render=function()
     menu.close:SetEnabled(true)
     menu.addTarget:SetEnabled(true)
     menu.group:SetEnabled(true)
-    menu.status:SetText(("%d waiting  |  %d awaiting arrival%s"):format(waiting,awaiting,
-        chatUnavailable and "  |  chat capture unavailable" or ""))
     local members=F.roster()
     local spell=F.known({ritualID})
+    menu.status:SetText(#list==0 and "No summon requests"
+        or ("%d waiting  |  %d awaiting arrival  |  %d overdue"):format(waiting,awaiting,retries))
+    local db=prefs()
+    local unavailable=(db.party and chatUnavailable.party) or (db.raid and (chatUnavailable.raid or chatUnavailable.instance))
+        or (db.whisper and chatUnavailable.whisper)
+    menu.hint:SetText(not spell and "Learn Ritual of Summoning to summon group members."
+        or unavailable and "Some chat requests may be missed. Use Group roster or Add current target."
+        or #list==0 and requestHint(db) or "")
+    local now,timeout=GetTime(),prefs().arrival
+    local shortNames={}
+    for name in pairs(members) do
+        local short=name:match("^[^-]+")
+        shortNames[short]=(shortNames[short] or 0)+1
+    end
     for i,row in ipairs(menu.rows) do
         local item=list[(page-1)*pageSize+i]
         row.item=item
         row.boundUnit=nil
         row.action:SetShown(item~=nil)
-        row.done:SetShown(item and item.state=="awaiting" or false)
+        row.name:SetText("")
+        row.status:SetText("")
         row.remove:SetShown(item~=nil)
-        row.done:SetEnabled(item~=nil)
         row.remove:SetEnabled(item~=nil)
         row.action:SetAttribute("type",nil)
         if item then
             local unit=memberFor(item,members)
             row.boundUnit=unit
-            local online=unit and UnitIsConnected(unit)
-            local dead=unit and UnitIsDeadOrGhost(unit)
-            local overdue=item.state=="awaiting" and GetTime()-(item.arrivalAt or GetTime())>=prefs().arrival
-            local state=overdue and "Retry" or item.state=="awaiting" and "Awaiting" or item.state=="casting" and "Casting" or "Waiting"
-            local time=age(GetTime()-(item.state=="awaiting" and item.arrivalAt or item.requested))
-            row.action:SetText("["..(item.state=="waiting" and "Summon" or state).."]  "..
-                item.name:match("^[^-]+").."  "..time)
-            local usable=spell and online and not dead and item.state~="casting"
-                and (item.state~="awaiting" or overdue)
+            local blocked=availability(unit)
+            local remaining=item.state=="awaiting" and retryRemaining(item,now,timeout)
+            local short=item.name:match("^[^-]+")
+            row.name:SetText((shortNames[short] or 0)>1 and item.name or short)
+            row.status:SetText(blocked or (remaining and (remaining>0 and "Awaiting arrival" or "Arrival timed out"))
+                or (item.state=="casting" and "Casting") or (item.interrupted and "Cast interrupted or failed")
+                or ("Waiting "..age(now-item.requested)))
+            local action=remaining and (remaining>0 and ("Retry in "..remaining.."s") or "Retry summon")
+                or (item.interrupted and "Summon again") or "Summon"
+            row.action:SetShown(item.state~="casting")
+            row.action:SetText(action)
+            local usable=spell and not blocked and item.state~="casting" and (not remaining or remaining==0)
             row.action:SetEnabled(usable and true or false)
             if usable then
                 row.action:SetAttribute("macrotext","/cast [nocombat,@"..unit..",exists,help,nodead] "..spell)
@@ -373,13 +444,17 @@ function F.buildSummonSettings(pane)
         box:SetSize(27,27)
         local caption=label("GameFontHighlightSmall",text,339,y+7)
         box:SetHitRectInsets(0,-caption:GetStringWidth()-8,0,0)
-        box:SetScript("OnClick",function(self) db[key]=self:GetChecked() and true or false end)
+        box:SetScript("OnClick",function(self)
+            db[key]=self:GetChecked() and true or false
+            render()
+        end)
         checks[key]=box
     end
     check("party","Watch party chat",106)
     check("raid","Watch raid and instance chat",137)
     check("whisper","Watch group-member whispers",168)
-    check("autoClear","Clear requests after confirmed nearby arrival",199)
+    check("autoClear","Clear requests when players come nearby",199)
+    label("GameFontHighlightSmall","This also covers summons by another player.",310,225)
     label("GameFontNormal","Request phrases (one per line)",310,240)
     local box=CreateFrame("Frame",nil,pane,"BackdropTemplate")
     box:SetPoint("TOPLEFT",310,-264)
@@ -403,7 +478,7 @@ function F.buildSummonSettings(pane)
         edit:ClearFocus()
         save:Disable()
     end
-    save:SetScript("OnClick",function() db.keywords=edit:GetText() reset() end)
+    save:SetScript("OnClick",function() db.keywords=edit:GetText() reset() render() end)
     edit:SetScript("OnTextChanged",function() save:SetEnabled(edit:GetText()~=db.keywords) end)
     edit:SetScript("OnEscapePressed",reset)
     label("GameFontHighlightSmall","Matches whole messages only; punctuation at the end is ignored.",310,386)
@@ -417,6 +492,7 @@ function F.buildSummonSettings(pane)
     timeout:SetScript("OnEditFocusLost",function(self)
         db.arrival=math.max(30,math.min(300,tonumber(self:GetText()) or db.arrival))
         self:SetText(tostring(db.arrival))
+        render()
     end)
     timeout:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
     label("GameFontHighlightSmall","Awaiting rows offer Retry; this time marks them as overdue.",310,443)
@@ -460,14 +536,19 @@ for _,event in ipairs({"CHAT_MSG_PARTY","CHAT_MSG_PARTY_LEADER","CHAT_MSG_RAID",
 events:SetScript("OnEvent",function(_,event,...)
     if event:find("^CHAT_MSG_") then
         local db=prefs()
-        local source=event=="CHAT_MSG_WHISPER" and "whisper" or event:find("PARTY") and "party" or "raid"
-        if not db[source] then return end
+        local source=event=="CHAT_MSG_WHISPER" and "whisper" or event:find("PARTY") and "party"
+            or event:find("INSTANCE") and "instance" or "raid"
+        if not db[source=="instance" and "raid" or source] then return end
         local message,sender=...
         local guid=select(12,...)
         if not F.public(message) or not F.public(sender) or not F.public(guid) then
-            chatUnavailable=true
+            chatUnavailable[source]=true
             if render then render() end
             return
+        end
+        if chatUnavailable[source] then
+            chatUnavailable[source]=nil
+            if render then render() end
         end
         if not F.summonRequestMatches(message,db.keywords) then return end
         local members=F.roster()
@@ -476,7 +557,7 @@ events:SetScript("OnEvent",function(_,event,...)
         return
     end
     if event=="PLAYER_ENTERING_WORLD" then
-        chatUnavailable=false
+        chatUnavailable={}
     elseif event=="GROUP_ROSTER_UPDATE" then
         local members=F.roster()
         if rosterReadable(members) then
@@ -501,6 +582,7 @@ ticker:SetScript("OnUpdate",function(_,dt)
         local item=queue[i]
         if item.state=="casting" and item.castAt and GetTime()-item.castAt>20 then
             item.state="waiting"
+            item.interrupted=true
         end
         local unit=memberFor(item,members)
         if unit and db.autoClear then
